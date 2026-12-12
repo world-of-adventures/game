@@ -33,6 +33,9 @@ const NoticeBoard = {
         return best;
     },
 
+    // Zmiana miejsca (szybka podróż): stara tablica zostaje w poprzednim regionie, tu jej nie ma
+    reset(scene) { if (this.mesh && this.mesh.parent) this.mesh.parent.remove(this.mesh); this.hub = null; this.placed = false; this.pos = null; this._wait = 0; },
+
     // Po startWorld: zapamiętaj miejscowość (x, z w metrach świata); tablica stanie, gdy załadują się chunki wokół
     setHub(h, x, z) { this.hub = { name: h.name, kind: h.kind, x, z }; this.placed = false; this._wait = 0; },
 

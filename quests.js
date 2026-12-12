@@ -1,49 +1,41 @@
 // =====================================================================
 //  TABLICA OGŁOSZEŃ: okno z zadaniami (osobiste i publiczne). Otwiera się po stuknięciu w tablicę (board.js).
 //  Zadania publiczne: na razie jedno - "Oczyść cmentarz z nieumarłych" z przyciskiem "Szybka podróż",
-//  który przenosi gracza przed wejście na (losowy) cmentarz z Europy. Nieumarłych jeszcze nie ma w grze - to na razie tylko lista i podróż.
+//  który przenosi gracza przed wejście na cmentarz z Europy wylosowany przez serwer. Nieumarłych jeszcze nie ma w grze - to na razie tylko lista i podróż.
 //  Szybka podróż = zapamiętanie celu i przeładowanie gry (nowy region świata, nowe chunki), potem postać wchodzi do gry sama.
 //  Nowe zadanie: dopisz do _publicList(). Zadania osobiste: _personalList() (puste, na później).
-//  Dane cmentarzy: cemetery.js (OSM). Nic z tego nie jest wysyłane na nasz serwer.
+//  Cmentarz losuje SERWER (zbiera próbkę cmentarzy Europy w tle, zadanie zmienia się co godzinę i jest wspólne dla wszystkich graczy).
 // =====================================================================
 const Quests = {
-    TTL: 3600e3,                 // zadanie odświeża się samo po godzinie (nowy losowy cmentarz)
-    START_DELAY: 15000,          // wyszukiwanie rusza chwilę po starcie gry, żeby nie przeszkadzać w ładowaniu świata
-    isOpen: false, _tab: 'public', _quest: null, _searching: false, _seq: 0, _timer: null,
-    // _quest = { cem, ent, t (kiedy gotowe), seen } albo null, gdy zadania jeszcze nie ma (wtedy tablica jest pusta, bez wykrzyknika)
+    isOpen: false, _tab: 'public', _quest: null, _timer: null,
+    // _quest = { id, name, where, ent, exp (kiedy wygasa, czas lokalny), seen } albo null (serwer jeszcze nie ma gotowego zadania - tablica pusta, bez wykrzyknika)
 
-    // Start w tle (main.js): odczyt zapisanego zadania (jeśli młodsze niż godzina), inaczej wyszukanie nowego; co minutę sprawdza wygaśnięcie
+    // Start (main.js): odczyt zapisanego zadania (jeśli jeszcze nie wygasło), żeby tablica działała zaraz po przeładowaniu; resztę dostarcza serwer (zdarzenie 'quest')
     start() {
         if (this._timer) return;
-        try {
-            const s = JSON.parse(localStorage.getItem('woa_quest') || 'null');
-            if (s && s.cem && s.ent && Date.now() - s.t < this.TTL) this._quest = s;
-        } catch (e) { }
+        if (!this._quest) {
+            try {
+                const s = JSON.parse(localStorage.getItem('woa_quest') || 'null');
+                if (s && s.id && s.ent && s.exp > Date.now()) this._quest = s;
+            } catch (e) { }
+        }
         this._sync();
-        if (!this._quest) this._search();
-        this._timer = setInterval(() => {
-            if (this._quest && Date.now() - this._quest.t >= this.TTL) { this._quest = null; this._save(); this._sync(); if (this.isOpen) this._render(); }
-            if (!this._quest && !this._searching) this._search();
-        }, 60000);
+        this._timer = setInterval(() => {            // wygaśnięcie: do czasu nowego zadania z serwera tablica jest pusta
+            if (this._quest && Date.now() >= this._quest.exp) { this._quest = null; this._save(); this._sync(); if (this.isOpen) this._render(); }
+        }, 30000);
+    },
+    // Zadanie z serwera: q = { id, name, where, left (ms do końca), ent:{lat,lon,faceLat,faceLon} } albo null
+    setQuest(q) {
+        if (!q || !q.id || !q.ent || !Number.isFinite(q.ent.lat)) { if (this._quest) { this._quest = null; this._save(); this._sync(); if (this.isOpen) this._render(); } return; }
+        const same = this._quest && this._quest.id === q.id;
+        let seen = same ? this._quest.seen : false;
+        if (!same) { try { const o = JSON.parse(localStorage.getItem('woa_quest') || 'null'); if (o && o.id === q.id) seen = !!o.seen; } catch (e) { } }       // po przeładowaniu ten sam wykrzyknik nie wraca
+        this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen };
+        this._save(); this._sync(); if (this.isOpen) this._render();
     },
     _save() { try { if (this._quest) localStorage.setItem('woa_quest', JSON.stringify(this._quest)); else localStorage.removeItem('woa_quest'); } catch (e) { } },
     // wykrzyknik nad tablicą: gdy zadanie jest gotowe i jeszcze go nie otwarto
     _sync() { if (typeof NoticeBoard !== 'undefined') NoticeBoard.setMark(!!(this._quest && !this._quest.seen)); },
-
-    async _search() {
-        if (this._searching) return;
-        this._searching = true; const seq = ++this._seq;
-        try {
-            await new Promise(r => setTimeout(r, this._quest || this._started ? 0 : this.START_DELAY)); this._started = true;
-            const cem = await Cemeteries.randomEurope(geoService);
-            if (!cem) throw new Error('brak');
-            const ent = await Cemeteries.entrance(geoService, cem);
-            if (seq !== this._seq) return;
-            this._quest = { cem: { name: cem.name, anchor: cem.anchor, lat: cem.lat, lon: cem.lon }, ent, t: Date.now(), seen: false };
-            this._save(); this._sync(); if (this.isOpen) this._render();
-        } catch (e) { setTimeout(() => { if (!this._quest) this._search(); }, 120000); }     // sieć/Overpass zawiodły: ponowna próba za 2 minuty
-        this._searching = false;
-    },
 
     _build() {
         if (this._el) return;
@@ -97,11 +89,11 @@ const Quests = {
     _personalList() { return []; },
     _publicList() {
         const Q = this._quest; if (!Q) return [];
-        const c = Q.cem, left = Math.max(0, this.TTL - (Date.now() - Q.t)), mins = Math.ceil(left / 60000);
+        const left = Math.max(0, Q.exp - Date.now()), mins = Math.ceil(left / 60000);
         const q = this._mk('div', 'qw-q');
         q.appendChild(this._mk('h3', '', 'Oczyść cmentarz z nieumarłych'));
         q.appendChild(this._mk('p', '', 'Nieumarli zalegli na starym cmentarzu. Zbierz drużynę i przepędź ich, zanim wyjdą poza jego mury.'));
-        q.appendChild(this._mk('p', 'qw-dim', 'Miejsce: ' + (c.name || 'cmentarz') + (c.anchor ? ' (okolice: ' + c.anchor + ')' : '')));
+        q.appendChild(this._mk('p', 'qw-dim', 'Miejsce: ' + (Q.name || 'cmentarz') + (Q.where ? ' (okolice: ' + Q.where + ')' : '')));
         q.appendChild(this._mk('p', 'qw-dim', 'Nagroda: wkrótce. Ogłoszenie wisi jeszcze ok. ' + (mins >= 60 ? '1 godz.' : mins + ' min') + '.'));
         const row = this._mk('div', 'qw-row');
         const go = this._mk('button', 'qw-btn', 'Szybka podróż');
@@ -124,7 +116,13 @@ const Quests = {
     _travel() {
         const Q = this._quest; if (!Q) return;
         let lk = null; try { if (typeof Appearance !== 'undefined' && Appearance.current) lk = Appearance.encode(Appearance.current); } catch (e) { }
-        const t = { lat: Q.ent.lat, lon: Q.ent.lon, face: { lat: Q.ent.faceLat, lon: Q.ent.faceLon }, name: Q.cem.name || 'cmentarz', charId: (typeof Multiplayer !== 'undefined' && Multiplayer.charId) || '', lk, t: Date.now() };
+        if (typeof travelTo === 'function' && typeof playerGroup !== 'undefined' && playerGroup && !(typeof Menu !== 'undefined' && Menu.isOpen)) {
+            this.close();
+            if (typeof TravelScreen !== 'undefined') TravelScreen.show(Q.name || 'cmentarz', lk);        // animacja jazdy na kapibarze; w tym czasie świat przestawia się w miejscu (bez przeładowania gry i bez ponownego logowania)
+            travelTo({ qid: Q.id, name: Q.name || 'cmentarz', lat: Q.ent.lat, lon: Q.ent.lon, face: { lat: Q.ent.faceLat, lon: Q.ent.faceLon } });
+            return;
+        }
+        const t = { lat: Q.ent.lat, lon: Q.ent.lon, face: { lat: Q.ent.faceLat, lon: Q.ent.faceLon }, name: Q.name || 'cmentarz', charId: (typeof Multiplayer !== 'undefined' && Multiplayer.charId) || '', lk, t: Date.now() };
         try { localStorage.setItem('woa_travel', JSON.stringify(t)); } catch (e) { if (typeof Inventory !== 'undefined') Inventory.toast('Nie mogę zapisać celu podróży'); return; }
         this.close();
         if (typeof TravelScreen !== 'undefined') TravelScreen.show(t.name, lk);       // animacja jazdy na środku ekranu; w tym czasie gra przeładowuje się z nowym miejscem

@@ -13,6 +13,9 @@ const MapWin = {
     _ovAreas: [], _areas: [], _roads: [], _waterways: [], _buildings: [],
     _px: 0, _pz: 0, _rot: 0, _panX: 0, _panZ: 0, _needle: -999,
 
+    // Zmiana miejsca (szybka podróż): stara geometria leży we współrzędnych poprzedniego regionu
+    reset() { this._ovAreas = []; this._areas = []; this._roads = []; this._waterways = []; this._buildings = []; this._panX = 0; this._panZ = 0; },
+
     // overview = uproszczone dane z szerszej okolicy: obszary leżą pod szczegółowymi, bez budynków
     addOsm(parsed, overview) {
         if (!parsed) return;
@@ -42,6 +45,8 @@ const MapWin = {
             #map-win.open { display: flex; }
             #map-win .mw-card { width: min(96vw, 640px); height: min(88vh, 640px); box-sizing: border-box; display: flex; flex-direction: column; border-radius: 12px; background: rgba(20,28,34,.96); border: 2px solid rgba(255,255,255,.3); }
             #map-win .mw-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,.2); }
+            #map-win .mw-home { margin-left: 10px; padding: 4px 10px; font-size: 14px; font-weight: bold; color: #fff; background: rgba(70,110,170,.9); border: 1px solid rgba(255,255,255,.35); border-radius: 8px; cursor: pointer; }
+            #map-win .mw-home.armed { background: #c0392b; }
             #map-win .mw-zl { display: flex; align-items: center; gap: 6px; font-weight: normal; font-size: 14px; margin-left: auto; margin-right: 10px; cursor: pointer; }
             #map-win .mw-zl input { width: 20px; height: 20px; margin: 0; accent-color: #4ade80; }
             #map-win .mw-x { width: 36px; height: 36px; font-size: 22px; border-radius: 8px; border: 2px solid rgba(255,255,255,.35); background: transparent; color: #fff; cursor: pointer; }
@@ -58,7 +63,7 @@ const MapWin = {
         document.head.appendChild(css);
         const e = document.createElement('div');
         e.id = 'map-win';
-        e.innerHTML = '<div class="mw-card"><div class="mw-head"><span>Mapa</span><label class="mw-zl"><input type="checkbox" class="mw-zc"> Podgląd stref</label><button class="mw-x" aria-label="Zamknij">×</button></div>' +
+        e.innerHTML = '<div class="mw-card"><div class="mw-head"><span>Mapa</span><button class="mw-home" type="button">⌂ Miasto</button><label class="mw-zl"><input type="checkbox" class="mw-zc"> Podgląd stref</label><button class="mw-x" aria-label="Zamknij">×</button></div>' +
             '<div class="mw-view"><canvas></canvas><div class="mw-n">N</div><div class="mw-note"></div>' +
             '<div class="mw-terr"><canvas width="44" height="52"></canvas><span></span></div>' +
             '<div class="mw-tools"><button data-a="in" aria-label="Przybliż">+</button><button data-a="out" aria-label="Oddal">−</button><button data-a="c" aria-label="Na środek">◎</button></div></div></div>';
@@ -67,6 +72,13 @@ const MapWin = {
         try { zc.checked = localStorage.getItem('woa_zone_preview') === '1'; } catch (err) { }
         zc.addEventListener('change', () => { this._zones = zc.checked; try { localStorage.setItem('woa_zone_preview', zc.checked ? '1' : '0'); } catch (err) { } this._draw(); });
         this._zones = zc.checked;
+        // powrót do miasta początkowego: dwa stuknięcia (pierwsze prosi o potwierdzenie), żeby nie teleportować się przez przypadek
+        const hb = e.querySelector('.mw-home'); let hbT = 0;
+        hb.addEventListener('click', () => {
+            if (!hb.classList.contains('armed')) { hb.classList.add('armed'); hb.textContent = 'Na pewno?'; hbT = setTimeout(() => { hb.classList.remove('armed'); hb.textContent = '⌂ Miasto'; }, 3000); return; }
+            clearTimeout(hbT); hb.classList.remove('armed'); hb.textContent = '⌂ Miasto';
+            if (typeof returnHome === 'function') returnHome();
+        });
         e.addEventListener('click', (ev) => { if (ev.target === e) this.close(); });
         e.querySelector('.mw-x').addEventListener('click', () => this.close());
         e.querySelector('.mw-tools').addEventListener('click', (ev) => {

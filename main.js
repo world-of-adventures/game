@@ -29,10 +29,12 @@ function pickOrigin(loc) {
     return geoService.regionOrigin(loc.lat, loc.lon);
 }
 
-function startWorld(loc) {
+// live = true: szybka podróż w trakcie gry (świat został już wyczyszczony przez teardownWorld). Ekwipunek zostaje taki, jaki jest (prowadzi go serwer).
+function startWorld(loc, live) {
     const origin = pickOrigin(loc);
     geoService.setOrigin(origin.lat, origin.lon, origin.key);
-    Inventory._load();     // dopiero teraz znamy region: wczytaj ponownie zapis (zebrane kamienie są przypisane do regionu)
+    if (live) Stones.collected = new Set();       // zebrane kamienie liczą się tylko w swoim regionie; wyczerpane w nowym przyjdą z serwera
+    else Inventory._load();     // dopiero teraz znamy region: wczytaj ponownie zapis (zebrane kamienie są przypisane do regionu)
     const p = geoService.latlonToM(loc.lat, loc.lon);
     spawn = { x: p.x, z: p.z, info: loc };
 
@@ -55,6 +57,84 @@ function startWorld(loc) {
     const o = heightField.originTile, s = heightField.worldToTile(spawn.x, spawn.z);
     const first = requestTile(o.tx, o.ty).promise;
     return first.then(() => (s.tx === o.tx && s.ty === o.ty) ? null : requestTile(s.tx, s.ty).promise);
+}
+
+// =====================================================================
+//  SZYBKA PODRÓŻ BEZ PRZEŁADOWANIA GRY
+//  Czyścimy stary świat (chunki, worker, kafelki, mapa, miejscowości, tablica, wrogowie, inni gracze), ustawiamy nowy punkt zerowy regionu,
+//  pobieramy kafelki celu (OSM dostajemy gotowe od serwera) i stawiamy postać przed wejściem. Logowanie i połączenie z serwerem zostają.
+// =====================================================================
+let worldSwitching = false;
+let worldGen = 0;        // numer "wcielenia" świata: spóźnione odpowiedzi ze starego miejsca (kafelki, OSM) są ignorowane po szybkiej podróży
+
+function teardownWorld() {
+    worldGen++;
+    geoService._overpassChain = Promise.resolve();      // kolejka Overpass starego miejsca nie blokuje nowego
+    for (const key of Array.from(loadedChunks.keys())) removeChunk(key);
+    loadedChunks.clear(); inflight = 0;
+    if (worker) { worker.onmessage = null; worker.terminate(); worker = null; }
+    tiles.clear(); overview.clear();
+    lastBiome = null; biomePending = false;
+    MapWin.reset(); Places.reset(); NoticeBoard.reset(scene);
+    if (typeof Plants !== 'undefined' && Plants.remoteDead) Plants.remoteDead.clear();
+    if (typeof Stones !== 'undefined') Stones.clearRemote();
+    if (typeof Buildings !== 'undefined') Buildings._in = null;
+}
+
+// Postać twarzą do punktu (lat/lon), kamera za jej plecami
+function facePlayer(ll) {
+    const f = geoService.latlonToM(ll.lat, ll.lon), r = Math.atan2(f.x - playerGroup.position.x, f.z - playerGroup.position.z);
+    playerGroup.rotation.y = r; cameraController.azimuth = r + Math.PI;
+}
+
+// t = { qid, name, lat, lon, face:{lat,lon} }. Ekran podróży pokazuje wywołujący (quests.js). Zwraca true, gdy się udało (false: zadanie wygasło, zostajemy na miejscu).
+async function travelTo(t) {
+    if (worldSwitching) return false;
+    worldSwitching = true;
+    let dest = null;
+    try {
+        TravelScreen.setText('Łączę z serwerem…');
+        const r = await Multiplayer.travel(t.home ? 'home' : t.qid, { lat: t.lat, lon: t.lon, faceLat: t.face.lat, faceLon: t.face.lon, name: t.name });
+        if (!r.ok) {
+            TravelScreen.finish(true);
+            Inventory.toast(r.reason === 'expired' ? 'To ogłoszenie już wygasło' : 'Nie udało się wyruszyć w podróż');
+            return false;
+        }
+        dest = { lat: r.lat, lon: r.lon, accuracy: 0, source: 'travel', note: r.name || t.name, face: Number.isFinite(r.faceLat) ? { lat: r.faceLat, lon: r.faceLon } : null };
+        Multiplayer.paused = true;                       // serwer już wie, że jesteśmy w nowym miejscu; stary stan nie może iść do nowego regionu
+        TravelScreen.setText('Pobieram mapę okolicy…');
+        const pack = t.home ? null : await Multiplayer.fetchQuestOsm(t.qid);     // do miasta: dane z cache telefonu albo własne pobranie
+        if (pack) await geoService.primeOsm(pack.z, pack.tiles);
+        teardownWorld();
+        await startWorld(dest, true);
+        playerGroup.position.set(spawn.x, playerHeight(spawn.x, spawn.z), spawn.z);
+        if (dest.face) facePlayer(dest.face);
+        Multiplayer.afterTravel();
+        TravelScreen.setText('Ładuję okolicę…');
+        return true;
+    } catch (e) {
+        console.error('[Travel]', e);
+        // awaria w połowie przestawiania: stara droga (zapamiętaj cel i przeładuj grę), postać wejdzie sama
+        if (dest) {
+            try { localStorage.setItem('woa_travel', JSON.stringify({ lat: dest.lat, lon: dest.lon, face: dest.face || { lat: dest.lat, lon: dest.lon }, name: dest.note, charId: Multiplayer.charId || '', lk: null, t: Date.now() })); } catch (e2) { }
+            location.reload();
+        } else { TravelScreen.finish(true); }
+        return false;
+    } finally { worldSwitching = false; }
+}
+
+// Powrót do miasta początkowego (przycisk w oknie mapy): ta sama podróż w miejscu, cel zna serwer (miejsce, w którym stanąłeś po wejściu do gry)
+async function returnHome() {
+    if (worldSwitching || TravelScreen.active) return false;
+    if (!startHub) { Inventory.toast('Nie ma miasta początkowego (start w pozycji GPS)'); return false; }
+    const here = geoService.mToLatLon(playerGroup.position.x, playerGroup.position.z);
+    if (geoService.distanceM(here.lat, here.lon, startHub.lat, startHub.lon) < 400) { Inventory.toast('Jesteś już w mieście początkowym'); return false; }
+    MapWin.close();
+    let lk = null; try { if (typeof Appearance !== 'undefined' && Appearance.current) lk = Appearance.encode(Appearance.current); } catch (e) { }
+    TravelScreen.show(startHub.name || 'miasto początkowe', lk);
+    const ok = await travelTo({ home: true, name: startHub.name || 'miasto początkowe', lat: startHub.lat, lon: startHub.lon, face: { lat: startHub.lat, lon: startHub.lon } });
+    if (ok) { const m = geoService.latlonToM(startHub.lat, startHub.lon); NoticeBoard.setHub(startHub, m.x, m.z); }      // tablica staje znów w mieście, gdy załadują się kafelki
+    return ok;
 }
 
 // --- Biom pod graczem (debug) ---
@@ -117,12 +197,14 @@ function requestTile(tx, ty) {
 }
 
 function loadTile(t) {
+    const gen = worldGen;
     t.state = 'loading';
     const terrainP = geoService.fetchTerrainTile(t.tx, t.ty, ZOOM);
     // Błąd OSM nie blokuje terenu - tylko oznaczamy go do ponowienia
     const osmP = geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => ({ el }), () => ({ el: null }));
 
     t.promise = Promise.all([terrainP, osmP]).then(([terrain, osm]) => {
+        if (gen !== worldGen) return;        // kafelek ze starego miejsca (szybka podróż w międzyczasie)
         heightField.addTile(t.tx, t.ty, terrain.heights, terrain.size);
         const copy = terrain.heights.slice();
         worker.postMessage(
@@ -140,6 +222,7 @@ function loadTile(t) {
         }
         t.state = 'ready';
     }).catch(err => {
+        if (gen !== worldGen) return;
         t.fails++;
         t.state = 'failed';
         t.retryAt = performance.now() + Math.min(60000, 3000 * Math.pow(2, t.fails));
@@ -149,12 +232,15 @@ function loadTile(t) {
 }
 
 function loadOsmOnly(t) {
+    const gen = worldGen;
     t.osmState = 'loading';
     geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => {
+        if (gen !== worldGen) return;
         sendOsm(el);
         t.osmState = 'ok';
         invalidateTileChunks(t);   // chunki wygenerowane bez dróg/budynków zostaną zrobione od nowa
     }).catch(() => {
+        if (gen !== worldGen) return;
         t.osmFails++;
         t.osmState = 'failed';
         t.osmRetryAt = performance.now() + Math.min(120000, 15000 * t.osmFails);
@@ -189,11 +275,12 @@ function loadOverview() {
     for (const [tx, ty] of list) {
         const key = tx + ',' + ty, st = overview.get(key);
         if (st === 'loading' || st === 'ok' || (typeof st === 'number' && performance.now() < st)) continue;
-        overview.set(key, 'loading');
+        overview.set(key, 'loading'); const gen = worldGen;
         geoService.fetchOverviewForTile(tx, ty, OVERVIEW_ZOOM).then(el => {
+            if (gen !== worldGen) return;
             { const op = overviewParser.parse(el); MapWin.addOsm(op, true); Places.addAreas(op && op.areas); }
             overview.set(key, 'ok');
-        }).catch(() => overview.set(key, performance.now() + 60000));
+        }).catch(() => { if (gen === worldGen) overview.set(key, performance.now() + 60000); });
     }
 }
 MapWin.onOpen = loadOverview;
@@ -271,10 +358,7 @@ function initGame() {
     playerController = new PlayerController(playerGroup, cameraController, renderer.domElement);
     Mount.init(avatar, playerGroup, playerController, cameraController);   // wierzchowiec: przycisk, siodło, jazda (mount.js)
     NoticeBoard.bindTap(renderer.domElement, camera, playerGroup);           // stuknięcie w tablicę ogłoszeń otwiera zadania (board.js, quests.js)
-    if (spawn.info && spawn.info.face) {       // po szybkiej podróży: postać patrzy na cmentarz, kamera za jej plecami
-        const ll = spawn.info.face, f = geoService.latlonToM(ll.lat, ll.lon), r = Math.atan2(f.x - spawn.x, f.z - spawn.z);
-        playerGroup.rotation.y = r; cameraController.azimuth = r + Math.PI;
-    }
+    if (spawn.info && spawn.info.face) facePlayer(spawn.info.face);       // po szybkiej podróży (przez przeładowanie): postać patrzy na cmentarz, kamera za jej plecami
 
     animate();
 }
@@ -453,6 +537,7 @@ function animate() {
     requestAnimationFrame(animate);
 
     const delta = Math.min(clock.getDelta(), 0.1);
+    if (worldSwitching) return;      // szybka podróż: świat jest właśnie przestawiany (ekran podróży go zasłania)
 
     // MENU OTWARTE: świat żyje (chunki się ładują, wiatr, woda), a kamera powoli krąży wysoko nad terenem.
     // Sterowanie postacią, ekwipunek i HUD są wtedy wyłączone.

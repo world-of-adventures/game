@@ -1,6 +1,6 @@
 // Minimalny service worker: spełnia wymóg instalowalnej aplikacji (PWA).
 // Strategia "najpierw sieć, w razie braku cache": gracz zawsze dostaje najnowszą wersję gry po wgraniu zmian.
-const CACHE = 'woa-v46';
+const CACHE = 'woa-v49';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(
     caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())

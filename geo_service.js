@@ -230,6 +230,11 @@ class GeoService {
         return elements;
     }
 
+    // Wkłada do cache gotowe dane OSM kafelków (np. paczka od serwera dla szybkiej podróży) - fetchOsmForTile weźmie je zamiast pytać Overpass
+    async primeOsm(zoom, tiles) {
+        for (const t of tiles || []) if (t && Number.isFinite(t.tx) && Number.isFinite(t.ty) && Array.isArray(t.elements)) await this.cachePut(`osm3:${zoom}/${t.tx}/${t.ty}`, { t: Date.now(), elements: t.elements });
+    }
+
     // ---------- Uproszczony OSM dla mapy (duży kafelek, tylko woda, lasy, osiedla i główne drogi) ----------
     async fetchOverviewForTile(tx, ty, zoom = 12) {
         const cacheKey = `ovw1:${zoom}/${tx}/${ty}`;

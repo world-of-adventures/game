@@ -34,6 +34,7 @@ const Multiplayer = {
     _remote: new Map(),           // id -> { avatar, group, label, tx, tz, rot, speed, name }
     _scene: null, _geo: null, _player: null,
     _sendT: 0, _hud: null, _scriptPromise: null,
+    paused: false,                // true podczas szybkiej podróży: nie wysyłamy stanu, dopóki świat nie jest przestawiony
 
     serverUrl() {
         let u = this.config.serverUrl;
@@ -117,6 +118,7 @@ const Multiplayer = {
             sock.on('attack', (id) => { const r = this._remote.get(id); if (r) r.atk = 0; });
             sock.on('profile', (p) => this._onProfile(p));
             sock.on('chars', (r) => this._onChars(r));
+            sock.on('quest', (q) => { if (typeof Quests !== 'undefined') Quests.setQuest(q); });
             sock.on('chat', (m) => { if (typeof ChatUI !== 'undefined') ChatUI.receive(m); });
             sock.on('social', (s) => { if (typeof SocialUI !== 'undefined') SocialUI.onSocial(s); });
             sock.on('party', (p) => { if (typeof SocialUI !== 'undefined') SocialUI.onParty(p); });
@@ -178,6 +180,33 @@ const Multiplayer = {
     // Wchodzi do gry wybraną postacią: po odpowiedzi serwera mamy jej wygląd i ekwipunek
     playChar(id) { return this._call('char_play', { id }); },
     // Wyjście do menu: serwer zdejmuje postać ze świata, my czyścimy wszystko, co z niej pochodzi
+    // Szybka podróż w miejscu (bez przeładowania gry): serwer sprawdza zadanie i sam wyznacza cel; odpowiedź { ok, lat, lon, faceLat, faceLon, name } albo { ok:false, reason }.
+    // Bez połączenia z serwerem (tryb jednoosobowy) cel bierzemy od klienta (local).
+    // arg: id zadania albo 'home' (powrót do miasta początkowego)
+    travel(arg, local) {
+        return new Promise((resolve) => {
+            if (!this._socket || !this.connected || !this.playing) return resolve(Object.assign({ ok: true, local: true }, local));
+            const timer = setTimeout(() => resolve({ ok: false, reason: 'timeout' }), 15000);
+            this._socket.emit('travel', arg === 'home' ? { home: true } : { id: arg }, (r) => { clearTimeout(timer); resolve(r && r.ok ? r : { ok: false, reason: (r && r.reason) || 'error' }); });
+        });
+    },
+    // Paczka OSM okolicy celu (gzip dekoduje przeglądarka): { z, tiles:[{tx,ty,elements}] } albo null (serwer nie ma - klient pobierze sam)
+    async fetchQuestOsm(qid) {
+        const base = this.serverUrl(); if (!base || !qid) return null;
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+        try {
+            const res = await fetch(base.replace(/\/+$/, '') + '/quest-osm/' + encodeURIComponent(qid), { signal: ac.signal });
+            if (!res.ok) return null;
+            const j = await res.json();
+            return j && Array.isArray(j.tiles) ? j : null;
+        } catch (e) { return null; } finally { clearTimeout(to); }
+    },
+    // Świat jest już przestawiony na nowe miejsce: czyścimy innych graczy i wrogów starego regionu i wznawiamy wysyłanie stanu (serwer odeśle wyczerpane rośliny nowego regionu)
+    afterTravel() {
+        this._worldOk = false; this._clearRemote(); this._sendT = 1; this.paused = false;
+        if (typeof Enemies !== 'undefined') Enemies.clear();
+    },
+
     leaveChar() {
         if (this._socket && this.connected) this._socket.emit('char_leave');
         this.playing = false; this._worldOk = false; this.invAuth = false; this._opSent = 0; this.charId = ''; this.nick = '';
@@ -358,7 +387,7 @@ const Multiplayer = {
 
         // wysyłanie własnego stanu
         this._sendT += delta;
-        if (this.connected && this.playing && this._sendT >= 1 / c.sendHz) {
+        if (this.connected && this.playing && !this.paused && this._sendT >= 1 / c.sendHz) {
             this._sendT = 0;
             const pos = this._player.position;
             const ll = this._geo.mToLatLon(pos.x, pos.z);

@@ -25,6 +25,8 @@ const Places = {
     _all: new Map(), _tiles: new Map(), _geo: null, _visited: new Map(), _vKey: null, _t: 0, _tileKey: '', _herbs: new Map(),
 
     init(geo) { this._geo = geo; },
+    // Zmiana miejsca (szybka podróż): pozycje miejscowości są liczone względem punktu zerowego regionu, więc wczytujemy je od nowa
+    reset() { this._all = new Map(); this._tiles = new Map(); this._urban = []; this._urbanKeys = new Set(); this._imp = []; this._hubs = null; this._impDirty = false; this._tileKey = ''; this._t = 0; },
 
     // ---------- miejscowości bez punktu w OSM ----------
     // Skupiska terenów zabudowy (landuse=residential = biom 'urban') bez żadnej miejscowości z OSM w pobliżu stają się
