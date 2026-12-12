@@ -65,6 +65,40 @@ function startWorld(loc, live) {
 //  pobieramy kafelki celu (OSM dostajemy gotowe od serwera) i stawiamy postać przed wejściem. Logowanie i połączenie z serwerem zostają.
 // =====================================================================
 let worldSwitching = false;
+
+// Ekran podróży znika dopiero, gdy kafelek pod graczem ma już dane OSM (drogi, budynki, woda); najdłużej czekamy 35 s, potem gra dociąga je w tle
+function spawnOsmOk() {
+    const p = playerGroup.position, tt = heightField.worldToTile(p.x, p.z), t = tiles.get(tt.tx + ',' + tt.ty);
+    return !!t && (t.osmState === 'ok' || performance.now() - (TravelScreen._t0 || 0) > 35000);
+}
+
+// Kafelki zoom ZOOM pod punktem i sąsiednie w promieniu PREFETCH (tak samo jak ładuje je gra)
+function tilesNear(lat, lon) {
+    const n = Math.pow(2, ZOOM), dLat = PREFETCH / 111132, dLon = PREFETCH / (111320 * Math.cos(lat * Math.PI / 180)), out = new Map();
+    for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) {
+        const la = lat + a * dLat, lo = lon + b * dLon;
+        const tx = Math.floor((lo + 180) / 360 * n), ty = Math.floor((1 - Math.asinh(Math.tan(la * Math.PI / 180)) / Math.PI) / 2 * n);
+        out.set(tx + ',' + ty, { tx, ty });
+    }
+    return [...out.values()];
+}
+
+// Dane celu do cache telefonu: paczka OSM od serwera (jeśli ją ma) i kafelki terenu. Zwraca true, gdy paczka była.
+const prewarmed = new Set();
+async function prewarmTarget(qid, lat, lon) {
+    let had = false;
+    try {
+        const job = [(async () => { const pack = qid ? await Multiplayer.fetchQuestOsm(qid) : null; if (pack) { await geoService.primeOsm(pack.z, pack.tiles); had = true; } })()];
+        for (const t of tilesNear(lat, lon)) job.push(geoService.fetchTerrainTile(t.tx, t.ty, ZOOM).catch(() => { }));
+        await Promise.all(job);
+    } catch (e) { }
+    return had;
+}
+// Wołane, gdy gracz otwiera okno zadania: dane celu pobierają się w tle, więc po stuknięciu "Szybka podróż" są już na miejscu
+function prewarmQuest(q) {
+    if (!q || !q.id || !q.ent || prewarmed.has(q.id) || worldSwitching) return;
+    prewarmTarget(q.id, q.ent.lat, q.ent.lon).then((had) => { if (had) prewarmed.add(q.id); });
+}
 let worldGen = 0;        // numer "wcielenia" świata: spóźnione odpowiedzi ze starego miejsca (kafelki, OSM) są ignorowane po szybkiej podróży
 
 function teardownWorld() {
@@ -95,6 +129,7 @@ async function travelTo(t) {
     let dest = null;
     try {
         TravelScreen.setText('Łączę z serwerem…');
+        const warm = prewarmTarget(t.home ? null : t.qid, t.lat, t.lon);                 // równolegle z odpowiedzią serwera: paczka OSM i kafelki terenu celu do cache
         const r = await Multiplayer.travel(t.home ? 'home' : t.qid, { lat: t.lat, lon: t.lon, faceLat: t.face.lat, faceLon: t.face.lon, name: t.name });
         if (!r.ok) {
             TravelScreen.finish(true);
@@ -104,8 +139,7 @@ async function travelTo(t) {
         dest = { lat: r.lat, lon: r.lon, accuracy: 0, source: 'travel', note: r.name || t.name, face: Number.isFinite(r.faceLat) ? { lat: r.faceLat, lon: r.faceLon } : null };
         Multiplayer.paused = true;                       // serwer już wie, że jesteśmy w nowym miejscu; stary stan nie może iść do nowego regionu
         TravelScreen.setText('Pobieram mapę okolicy…');
-        const pack = t.home ? null : await Multiplayer.fetchQuestOsm(t.qid);     // do miasta: dane z cache telefonu albo własne pobranie
-        if (pack) await geoService.primeOsm(pack.z, pack.tiles);
+        await Promise.race([warm, new Promise(res => setTimeout(res, 20000))]);        // gotowe w cache (albo po 20 s idziemy dalej: gra dociągnie sama)
         teardownWorld();
         await startWorld(dest, true);
         playerGroup.position.set(spawn.x, playerHeight(spawn.x, spawn.z), spawn.z);
@@ -219,7 +253,7 @@ function loadTile(t) {
         } else {
             t.osmState = 'failed';
             t.osmFails = 1;
-            t.osmRetryAt = performance.now() + 15000;
+            t.osmRetryAt = performance.now() + (TravelScreen.active ? 4000 : 15000);     // podczas podróży ponawiamy szybciej: ekran czeka na drogi i budynki
         }
         t.state = 'ready';
     }).catch(err => {
@@ -244,7 +278,7 @@ function loadOsmOnly(t) {
         if (gen !== worldGen) return;
         t.osmFails++;
         t.osmState = 'failed';
-        t.osmRetryAt = performance.now() + Math.min(120000, 15000 * t.osmFails);
+        t.osmRetryAt = performance.now() + Math.min(120000, (TravelScreen.active ? 4000 : 15000) * t.osmFails);
     });
 }
 
@@ -575,8 +609,9 @@ function animate() {
     NoticeBoard.update(delta, scene, chunkReadyAt, getTerrainHeight, playerGroup, cameraController);
     if (TravelScreen.active && !Menu.isOpen) {       // po szybkiej podróży: ekran znika, gdy okolica postaci jest już załadowana
         const p = playerGroup.position;
-        if ([[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]].every(([dx, dz]) => chunkReadyAt(p.x + dx, p.z + dz))) TravelScreen.finish();
-        else TravelScreen.setText('Ładuję okolicę…');
+        const chunksOk = [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]].every(([dx, dz]) => chunkReadyAt(p.x + dx, p.z + dz));
+        if (chunksOk && spawnOsmOk()) TravelScreen.finish();
+        else TravelScreen.setText(chunksOk ? 'Pobieram drogi i budynki…' : 'Ładuję okolicę…');
     }
     Places.tick(playerGroup.position.x, playerGroup.position.z, delta);   // nazwy i herby miejscowości (lokalnie)
     Buildings.cutRadius = camera.position.distanceTo(playerGroup.position) + Buildings.config.cutMargin;   // cięcie tylko w zasięgu kamery

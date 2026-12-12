@@ -63,7 +63,7 @@ const MapWin = {
         document.head.appendChild(css);
         const e = document.createElement('div');
         e.id = 'map-win';
-        e.innerHTML = '<div class="mw-card"><div class="mw-head"><span>Mapa</span><button class="mw-home" type="button">⌂ Miasto</button><label class="mw-zl"><input type="checkbox" class="mw-zc"> Podgląd stref</label><button class="mw-x" aria-label="Zamknij">×</button></div>' +
+        e.innerHTML = '<div class="mw-card"><div class="mw-head"><span>Mapa</span><button class="mw-home" type="button">⌂ Powrót</button><label class="mw-zl"><input type="checkbox" class="mw-zc"> Podgląd stref</label><button class="mw-x" aria-label="Zamknij">×</button></div>' +
             '<div class="mw-view"><canvas></canvas><div class="mw-n">N</div><div class="mw-note"></div>' +
             '<div class="mw-terr"><canvas width="44" height="52"></canvas><span></span></div>' +
             '<div class="mw-tools"><button data-a="in" aria-label="Przybliż">+</button><button data-a="out" aria-label="Oddal">−</button><button data-a="c" aria-label="Na środek">◎</button></div></div></div>';
@@ -75,8 +75,8 @@ const MapWin = {
         // powrót do miasta początkowego: dwa stuknięcia (pierwsze prosi o potwierdzenie), żeby nie teleportować się przez przypadek
         const hb = e.querySelector('.mw-home'); let hbT = 0;
         hb.addEventListener('click', () => {
-            if (!hb.classList.contains('armed')) { hb.classList.add('armed'); hb.textContent = 'Na pewno?'; hbT = setTimeout(() => { hb.classList.remove('armed'); hb.textContent = '⌂ Miasto'; }, 3000); return; }
-            clearTimeout(hbT); hb.classList.remove('armed'); hb.textContent = '⌂ Miasto';
+            if (!hb.classList.contains('armed')) { hb.classList.add('armed'); hb.textContent = 'Na pewno?'; hbT = setTimeout(() => { hb.classList.remove('armed'); hb.textContent = '⌂ Powrót'; }, 3000); return; }
+            clearTimeout(hbT); hb.classList.remove('armed'); hb.textContent = '⌂ Powrót';
             if (typeof returnHome === 'function') returnHome();
         });
         e.addEventListener('click', (ev) => { if (ev.target === e) this.close(); });

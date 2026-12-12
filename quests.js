@@ -75,6 +75,7 @@ const Quests = {
 
     toggle() { this.isOpen ? this.close() : this.open(); },
     open() {
+        if (this._quest && typeof prewarmQuest === 'function') prewarmQuest(this._quest);        // dane celu do cache, zanim gracz stuknie "Szybka podróż"
         this._build();
         for (const w of [typeof Inventory !== 'undefined' && Inventory, typeof Crafting !== 'undefined' && Crafting, typeof Hud !== 'undefined' && Hud, typeof Sheet !== 'undefined' && Sheet, typeof MapWin !== 'undefined' && MapWin]) if (w && w.isOpen) w.close();
         this.isOpen = true; this._el.classList.add('open');
