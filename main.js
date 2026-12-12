@@ -69,6 +69,7 @@ let worldGen = 0;        // numer "wcielenia" świata: spóźnione odpowiedzi ze
 
 function teardownWorld() {
     worldGen++;
+    osmParser.reset(); overviewParser.reset();       // parsery pamiętają już widziane drogi/budynki/obszary (deduplikacja na granicach kafelków): nowy świat musi je wczytać od nowa
     geoService._overpassChain = Promise.resolve();      // kolejka Overpass starego miejsca nie blokuje nowego
     for (const key of Array.from(loadedChunks.keys())) removeChunk(key);
     loadedChunks.clear(); inflight = 0;

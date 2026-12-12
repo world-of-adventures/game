@@ -25,6 +25,9 @@ class OsmParser {
         this.seenAreas = new Set();   // to samo dla obszarów i cieków
     }
 
+    // Nowy świat (szybka podróż): bez tego element widziany wcześniej byłby pominięty, więc po powrocie w to samo miejsce nie byłoby w nim dróg, budynków ani wody
+    reset() { this.seenWays.clear(); this.seenAreas.clear(); }
+
     static clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
     static samePt(a, b) { return a.lat === b.lat && a.lon === b.lon; }
 
