@@ -98,8 +98,8 @@ const Hud = {
         p.innerHTML = '<div class="hp-card">' +
             '<div class="hp-head"><span>Ustawienia i informacje</span><button class="hp-x" aria-label="Zamknij">×</button></div>' +
             '<div class="hp-sec">Serwer</div><div class="hp-box hp-status"></div>' +
-            '<div class="hp-sec">Informacje o grze</div><div class="hp-box hp-info"></div>' +
             '<button class="hp-btn hp-log" style="display:none">Kopiuj logi</button>' +
+            '<div class="hp-sec">Informacje o grze</div><div class="hp-box hp-info"></div>' +
             '<button class="hp-btn hp-full">Pełny ekran</button>' +
             '<button class="hp-btn hp-menu">Powrót do menu</button></div>';
         document.body.appendChild(p);
