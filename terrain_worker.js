@@ -1,4 +1,4 @@
-importScripts('height_field.js', 'biomes.js', 'plants.js', 'buildings.js', 'stones.js');
+importScripts('height_field.js', 'biomes.js', 'plants.js', 'buildings.js', 'stones.js', 'graveyard.js');
 
 let heights = null;       // HeightField (kopia workera)
 let CELL = 16;            // rozmiar komórki siatki = rozmiar chunka
@@ -8,6 +8,7 @@ const roadGrid = new Map();      // komórka -> segmenty dróg
 const waterGrid = new Map();     // komórka -> segmenty rzek/strumieni
 const buildingGrid = new Map();  // komórka -> budynki (po środku)
 const areaGrid = new Map();      // komórka AC -> obszary nachodzące na komórkę
+const cemGrid = new Map();       // komórka AC -> cmentarze (pełny obrys, do ogrodzenia i nagrobków; graveyard.js)
 
 const ck = (cx, cz) => cx * 65536 + cz;
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -34,6 +35,9 @@ self.onmessage = function (e) {
             (m.buildings || []).forEach(addBuilding);
             (m.waterways || []).forEach(addWaterway);
             (m.areas || []).forEach(addArea);
+            break;
+        case 'GATES':
+            Graveyard.setGates(m.list);
             break;
         case 'BIOME':
             self.postMessage(Object.assign({ type: 'BIOME_RESULT' }, biomeAt(m.x, m.z)));
@@ -89,7 +93,32 @@ function addBuilding(b) {
 }
 
 // Obszar (woda / las / użytek): wiele pierścieni, test "parzysty-nieparzysty" => dziury i wyspy działają same
+function addCemetery(a) {
+    const c = Graveyard.prepare(a);
+    const cx0 = Math.floor(c.minx / AC), cx1 = Math.floor(c.maxx / AC), cz0 = Math.floor(c.minz / AC), cz1 = Math.floor(c.maxz / AC);
+    for (let ax = cx0; ax <= cx1; ax++) for (let az = cz0; az <= cz1; az++) {
+        const arr = cemGrid.get(ck(ax, az));
+        if (arr && arr.some(o => Graveyard.same(o, c))) return;        // ten sam cmentarz z drugiego tagu (landuse + amenity)
+    }
+    for (let ax = cx0; ax <= cx1; ax++) for (let az = cz0; az <= cz1; az++) {
+        const k = ck(ax, az); let arr = cemGrid.get(k);
+        if (!arr) { arr = []; cemGrid.set(k, arr); }
+        arr.push(c);
+    }
+}
+
+function cemsNear(ox, oz) {
+    const res = [], x0 = ox - 3, x1 = ox + CELL + 3, z0 = oz - 3, z1 = oz + CELL + 3;
+    for (let ax = Math.floor(x0 / AC); ax <= Math.floor(x1 / AC); ax++) for (let az = Math.floor(z0 / AC); az <= Math.floor(z1 / AC); az++) {
+        const arr = cemGrid.get(ck(ax, az));
+        if (!arr) continue;
+        for (const c of arr) if (res.indexOf(c) < 0 && !(c.maxx < x0 || c.minx > x1 || c.maxz < z0 || c.minz > z1)) res.push(c);
+    }
+    return res;
+}
+
 function addArea(a) {
+    if (a.kind === 'cemetery') addCemetery(a);
     const edges = [];
     for (const ring of a.rings) {
         const n = ring.length / 2;
@@ -414,13 +443,16 @@ function generateChunkData(cx, cz) {
     const buildingsData = Buildings.generate(ctx);               // buildings.js
     const { foliage, trees: treeArr, flowers, bushes } = Plants.generate(ctx);    // plants.js
     const stones = Stones.generate(ctx);                                          // stones.js
+    const cems = cemsNear(ox, oz);
+    const graveyard = cems.length ? Graveyard.generate(ctx, cems) : null;         // graveyard.js
 
     const transfer = [vertices.buffer, colors.buffer, mats.buffer, indices.buffer, foliage.buffer, treeArr.buffer, flowers.buffer, bushes.buffer, stones.buffer].concat(Buildings.transferList(buildingsData));
     if (waterVertices) { transfer.push(waterVertices.buffer, waterIndices.buffer); }
+    if (graveyard) transfer.push(graveyard.objs.buffer, graveyard.obs.buffer, graveyard.segs.buffer);
 
     return {
         data: {
-            vertices, colors, mats, indices, foliage, trees: treeArr, flowers, bushes, stones,
+            vertices, colors, mats, indices, foliage, trees: treeArr, flowers, bushes, stones, graveyard,
             waterVertices, waterIndices,
             buildings: buildingsData
         },

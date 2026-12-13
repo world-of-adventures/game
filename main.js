@@ -52,6 +52,7 @@ function startWorld(loc, live) {
         else if (m.type === 'BIOME_RESULT') { lastBiome = m; biomePending = false; }
     };
     worker.onerror = (e) => console.error('[Worker]', e.message);
+    postGates(loc);
 
     // Najpierw kafelek punktu zerowego (z niego liczona jest wysokość bazowa), potem kafelek pod graczem
     const o = heightField.originTile, s = heightField.worldToTile(spawn.x, spawn.z);
@@ -100,6 +101,18 @@ function prewarmQuest(q) {
     prewarmTarget(q.id, q.ent.lat, q.ent.lon).then((had) => { if (had) prewarmed.add(q.id); });
 }
 let worldGen = 0;        // numer "wcielenia" świata: spóźnione odpowiedzi ze starego miejsca (kafelki, OSM) są ignorowane po szybkiej podróży
+
+// Wejście na cmentarz z zadania (i miejsce docelowe podróży) -> brama w ogrodzeniu najbliższego cmentarza
+function postGates(loc) {
+    if (!worker || typeof geoService === 'undefined') return;
+    const list = [];
+    try {
+        const q = typeof Quests !== 'undefined' && Quests._quest;
+        if (q && q.ent && Number.isFinite(q.ent.lat)) { const p = geoService.latlonToM(q.ent.lat, q.ent.lon); list.push([p.x, p.z]); }
+        if (loc && Number.isFinite(loc.lat)) { const p = geoService.latlonToM(loc.lat, loc.lon); list.push([p.x, p.z]); }
+    } catch (e) { }
+    worker.postMessage({ type: 'GATES', list });
+}
 
 function teardownWorld() {
     worldGen++;
@@ -446,6 +459,7 @@ Plants.init();
 Buildings.init();
 Places.init(geoService);
 Stones.init();
+Graveyard.init();                // cmentarze: ogrodzenie, nagrobki, drzewa, kruki (graveyard.js)
 Player.init();
 Auth.init(); Appearance.init();                       // auth.js: zapamiętane logowanie Google (zapis ekwipunku jest per konto)
 Inventory.init();
@@ -548,6 +562,7 @@ function createChunkMesh(cx, cz, req, data) {
     Plants.build(data, group, CHUNK_SIZE);
     Buildings.build(data.buildings, group);
     Stones.build(data.stones, group, CHUNK_SIZE);
+    Graveyard.build(data.graveyard, group, CHUNK_SIZE);
 
     scene.add(group);
     st.group = group;
@@ -599,11 +614,13 @@ function animate() {
 
     Ground.update(clock.elapsedTime);
     Stones.update(playerGroup && playerGroup.position);
+    Graveyard.update(delta, playerGroup && playerGroup.position);
     Plants.update(clock.elapsedTime, playerGroup && playerGroup.position);   // wiatr + uginanie trawy pod graczem
     waterMaterial.uniforms.uTime.value = clock.elapsedTime;
 
     playerController.update(delta, playerHeight);
     Plants.resolveCollision(playerGroup.position, Mount.active ? 0.8 : null);   // pnie drzew i krzaki są twarde (wierzchowiec jest szerszy)
+    Graveyard.resolveCollision(playerGroup.position, Mount.active ? 0.9 : null);                  // nagrobki, pnie i ogrodzenie cmentarza
     Buildings.resolveCollision(playerGroup.position, Mount.active ? 0.9 : null, !Mount.active);   // ściany budynków też (gracz może wejść drzwiami)
     NoticeBoard.collide(playerGroup.position, Mount.active ? 0.9 : null);                       // tablica ogłoszeń jest twarda
     NoticeBoard.update(delta, scene, chunkReadyAt, getTerrainHeight, playerGroup, cameraController);

@@ -32,6 +32,7 @@ const Quests = {
         if (!same) { try { const o = JSON.parse(localStorage.getItem('woa_quest') || 'null'); if (o && o.id === q.id) seen = !!o.seen; } catch (e) { } }       // po przeładowaniu ten sam wykrzyknik nie wraca
         this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen };
         this._save(); this._sync(); if (this.isOpen) this._render();
+        if (typeof postGates === 'function') postGates();
     },
     _save() { try { if (this._quest) localStorage.setItem('woa_quest', JSON.stringify(this._quest)); else localStorage.removeItem('woa_quest'); } catch (e) { } },
     // wykrzyknik nad tablicą: gdy zadanie jest gotowe i jeszcze go nie otwarto

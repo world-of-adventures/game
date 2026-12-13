@@ -55,6 +55,7 @@ const BIOMES = {
     scrub:      { name: 'krzaki',             col: [0.28, 0.40, 0.15], grass: 0.90, tree: 0.25, soil: 0.9, flower: 0.2, bush: 0.25, stones: 0.05, trees: { birch: 0.5, pine: 0.3, willow: 0.2 } },
     farm:       { name: 'pole uprawne',       col: [0.62, 0.55, 0.25], grass: 0.00, tree: 0.00, soil: 0.2, stripes: true, stones: 0.03 },
     meadow:     { name: 'łąka',               col: [0.40, 0.55, 0.20], grass: 1.00, tree: 0.01, soil: 1, flower: 0.6, bush: 0.05, stones: 0.04, trees: { willow: 0.4, birch: 0.3, oak: 0.3 } },
+    cemetery:   { name: 'cmentarz',           col: [0.26, 0.33, 0.20], grass: 0.30, tree: 0.00, soil: 1, flower: 0.00, bush: 0.02, stones: 0.00 },   // ciemniejsza, rzadka trawa; nagrobki, ogrodzenie i drzewa: graveyard.js
     park:       { name: 'park/trawnik',       col: [0.36, 0.52, 0.20], grass: 0.70, tree: 0.04, soil: 1, flower: 0.2, bush: 0.08, stones: 0.03, trees: { linden: 0.4, maple: 0.35, oak: 0.25 } },
     urban:      { name: 'zabudowa/ogrody',    col: [0.40, 0.45, 0.30], grass: 0.50, tree: 0.05, soil: 0.8, flower: 0.25, bush: 0.14, stones: 0.05, trees: { linden: 0.4, maple: 0.3, birch: 0.3 } },   // osiedla, ogrody
     industrial: { name: 'teren przemysłowy',  col: [0.45, 0.44, 0.42], grass: 0.05, tree: 0.00, soil: 0.1, stones: 0.08 },
@@ -64,13 +65,13 @@ const BIOMES = {
 // Kolejność rozstrzygania nakładających się obszarów (od najbardziej szczegółowych).
 // Woda i 'default' nie należą do tej listy: woda zawsze wygrywa, 'default' to brak obszaru.
 const GROUND_ORDER = ['forest', 'heap', 'quarry', 'rock', 'sand', 'wetland', 'scrub',
-                      'farm', 'meadow', 'park', 'industrial', 'urban'];
+                      'farm', 'meadow', 'cemetery', 'park', 'industrial', 'urban'];
 
 // Tag OSM -> biom
 const LANDUSE_BIOME = {
     forest: 'forest', landfill: 'heap', quarry: 'quarry', brownfield: 'industrial',
     farmland: 'farm', farmyard: 'farm', orchard: 'farm', vineyard: 'farm', allotments: 'farm',
-    meadow: 'meadow', grass: 'park', village_green: 'park', recreation_ground: 'park', cemetery: 'park',
+    meadow: 'meadow', grass: 'park', village_green: 'park', recreation_ground: 'park', cemetery: 'cemetery',
     residential: 'urban', industrial: 'industrial', commercial: 'industrial', retail: 'industrial'
 };
 const NATURAL_BIOME = {
@@ -83,6 +84,7 @@ function biomeFromTags(tags) {
     if (tags.building || tags.highway) return null;   // budynki i drogi obsługuje OsmParser osobno
     if (tags.natural === 'water' || tags.landuse === 'reservoir' || tags.waterway === 'riverbank') return 'water';
     if (tags.man_made === 'spoil_heap') return 'heap';
+    if (tags.amenity === 'grave_yard') return 'cemetery';
     return NATURAL_BIOME[tags.natural] || LANDUSE_BIOME[tags.landuse] || null;
 }
 

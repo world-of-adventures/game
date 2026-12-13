@@ -216,7 +216,7 @@ class GeoService {
             `relation["landuse"="forest"](${bbox});` +
             // pokrycie terenu: hałdy, użytki, zabudowa, krzaki, bagna, skały, piasek
             `way["man_made"="spoil_heap"](${bbox});` +
-            `way["landuse"~"^(landfill|quarry|farmland|farmyard|meadow|grass|village_green|recreation_ground|cemetery|orchard|vineyard|allotments|residential|industrial|commercial|retail|brownfield)$"](${bbox});` +
+            `way["landuse"~"^(landfill|quarry|farmland|farmyard|meadow|grass|village_green|recreation_ground|cemetery|orchard|vineyard|allotments|residential|industrial|commercial|retail|brownfield)$"](${bbox});way["amenity"="grave_yard"](${bbox});relation["amenity"="grave_yard"](${bbox});relation["landuse"="cemetery"](${bbox});` +
             `way["natural"~"^(scrub|heath|grassland|wetland|bare_rock|scree|sand|beach)$"](${bbox});` +
             `relation["man_made"="spoil_heap"](${bbox});` +
             `relation["landuse"~"^(landfill|quarry|farmland|meadow|residential|industrial)$"](${bbox});` +

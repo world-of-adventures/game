@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cmentarz - podgląd assetów</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1210; overflow: hidden; touch-action: none; font-family: sans-serif; }
+  canvas { display: block; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; padding: 8px; flex-wrap: wrap; justify-content: center; background: rgba(0,0,0,.45); }
+  button { font-size: 15px; padding: 9px 12px; border: 0; border-radius: 8px; background: #3b4a3a; color: #e8efe4; }
+  button.on { background: #8a6b1f; }
+  #hint { position: fixed; top: 8px; left: 8px; right: 8px; color: #b9c7b4; font-size: 13px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="hint">Przeciągnij = obrót, szczypanie = zbliżenie. Zombie: przyciski na dole.</div>
+<div id="bar"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="trees.js"></script>
+<script src="appearance.js"></script>
+<script src="hair.js"></script>
+<script src="player.js"></script>
+<script src="graveyard_assets.js"></script>
+<script src="zombie_model.js"></script>
+<script>
+// Podgląd assetów cmentarza i zombie (tylko do oglądania; gra ich jeszcze nie używa).
+Player.init(); GraveyardAssets.init();
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2330);
+scene.fog = new THREE.Fog(0x1a2330, 14, 40);
+scene.add(new THREE.HemisphereLight(0x8aa0c8, 0x20281c, 0.9));
+const moon = new THREE.DirectionalLight(0xbcd0ff, 0.8); moon.position.set(-6, 10, 5); scene.add(moon);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 80);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x28351f, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+const G = GraveyardAssets, mat = G.material();
+const put = (geo, x, z, ry = 0, s = 1) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, 0, z); m.rotation.y = ry; m.scale.setScalar(s); scene.add(m); return m; };
+
+// nagrobki w rzędach
+['arch', 'tall', 'cross', 'celtic', 'obelisk', 'angel', 'broken', 'slab'].forEach((t, i) => put(G.gravestone(t, i + 3), -5.6 + i * 1.6, 0, (Math.random() - .5) * 0.3));
+['arch', 'cross', 'tall', 'slab', 'broken', 'arch', 'cross', 'celtic'].forEach((t, i) => put(G.gravestone(t, i + 20), -5.6 + i * 1.6, 2.2, (Math.random() - .5) * 0.4));
+
+// znicze przy niektórych grobach + migoczące płomienie
+const flames = [];
+[[-4.0, 0.7], [-0.8, 0.7], [2.4, 0.7], [-2.4, 2.9], [3.9, 2.9]].forEach(([x, z], i) => {
+  const c = G.candle(i % 3);
+  put(c.glass, x, z);
+  const f = new THREE.Mesh(c.flame, G.flameMaterial());
+  f.position.set(x, c.flamePos[1], z); scene.add(f);
+  const l = new THREE.PointLight(0xffa23a, 0.7, 4); l.position.set(x, 0.3, z); scene.add(l);
+  flames.push({ f, l, ph: Math.random() * 6 });
+});
+
+// płot z krukami
+const ravens = [];
+for (let v = 0; v < 2; v++) {
+  const variant = v ? 'wood' : 'iron', zf = -3.5 - v * 0.01;
+  for (let k = 0; k < 6; k++) {
+    const geo = G.fence(variant, k + 1 + v * 10);
+    put(geo, -6 + k * 2.4 + 1.2, zf - v * 3.2);
+    const pc = geo.userData.perches;
+    if (pc.length && Math.random() < (v ? 0.5 : 0.7)) {
+      const p = pc[(Math.random() * pc.length) | 0], r = G.raven();
+      const grp = new THREE.Group(); grp.position.set(-6 + k * 2.4 + 1.2 + p[0], p[1], zf - v * 3.2 + p[2]); grp.rotation.y = Math.PI + (Math.random() - .5) * 1.4;
+      grp.add(new THREE.Mesh(r.body, mat));
+      const hp = new THREE.Group(); hp.position.set(...r.headPivot); hp.add(new THREE.Mesh(r.head, mat)); grp.add(hp);
+      scene.add(grp); ravens.push({ hp, ph: Math.random() * 6 });
+    }
+  }
+}
+put(G.fenceEnd('iron'), 8.4, -3.5);
+
+// drzewa
+[[-8, -9], [-3, -11], [3, -10], [8, -9], [-9, 4], [9, 4]].forEach(([x, z], i) => put(G.deadTree(i % 4), x, z, i));
+
+// zombie
+const zs = [];
+for (let i = 0; i < 3; i++) { const z = ZombieModel.create(i + 1); z.root.position.set(-2 + i * 2, 0, 5.5); z.root.rotation.y = Math.PI + (i - 1) * 0.3; scene.add(z.root); zs.push(z); }
+let mode = 'idle'; const speeds = { idle: [0, 0], walk: [1.6, 1], chase: [2.4, 1], attack: [0, 2] };
+const bar = document.getElementById('bar');
+function btn(label, fn, key) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { fn(); [...bar.children].forEach(x => x.classList.remove('on')); if (key) b.classList.add('on'); }; bar.appendChild(b); return b; }
+btn('Stoi', () => mode = 'idle', 1).classList.add('on');
+btn('Człapie', () => mode = 'walk', 1);
+btn('Goni', () => mode = 'chase', 1);
+btn('Atak', () => mode = 'attack', 1);
+btn('Wstaje z grobu', () => { zs.forEach((z, i) => setTimeout(() => z.rise(), i * 600)); });
+
+// kamera: obrót palcem, zoom szczypaniem
+let az = 0.35, el = 0.28, dist = 13; const tgt = new THREE.Vector3(0, 1.1, 0);
+const pts = new Map(); let lastD = 0;
+renderer.domElement.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointerup', e => { pts.delete(e.pointerId); lastD = 0; });
+renderer.domElement.addEventListener('pointermove', e => {
+  const o = pts.get(e.pointerId); if (!o) return;
+  if (pts.size === 1) { az -= (e.clientX - o.clientX) * 0.006; el = Math.max(0.03, Math.min(1.35, el + (e.clientY - o.clientY) * 0.006)); }
+  pts.set(e.pointerId, e);
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (lastD) dist = Math.max(2.5, Math.min(30, dist * lastD / d)); lastD = d; }
+});
+renderer.domElement.addEventListener('wheel', e => { dist = Math.max(2.5, Math.min(30, dist * (1 + e.deltaY * 0.001))); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+
+let last = performance.now(), t = 0;
+(function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+  const [sp, md] = speeds[mode];
+  zs.forEach(z => z.update(dt, sp, md));
+  flames.forEach(o => { const k = 0.8 + 0.2 * Math.sin(t * 11 + o.ph) * Math.sin(t * 7.3 + o.ph * 2); o.f.scale.set(1, k, 1); o.l.intensity = 0.55 + 0.35 * k; });
+  ravens.forEach(r => { r.hp.rotation.y = Math.sin(t * 0.7 + r.ph) * 0.9; r.hp.rotation.x = Math.max(0, Math.sin(t * 2.1 + r.ph * 3)) * 0.35; });
+  camera.position.set(tgt.x + Math.sin(az) * Math.cos(el) * dist, tgt.y + Math.sin(el) * dist, tgt.z + Math.cos(az) * Math.cos(el) * dist);
+  camera.lookAt(tgt);
+  renderer.render(scene, camera);
+})(performance.now());
+</script>
+</body>
+</html>
