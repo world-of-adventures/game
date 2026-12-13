@@ -8,6 +8,7 @@ const TravelScreen = {
     active: false, MAX_MS: 120000, MIN_MS: 2500,
 
     show(name, lk) {
+        this._logged = false;
         if (this.active || typeof document === 'undefined') return;
         this.active = true; this._t0 = performance.now();
         const css = document.createElement('style');

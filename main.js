@@ -56,7 +56,9 @@ function startWorld(loc, live) {
 
     // Najpierw kafelek punktu zerowego (z niego liczona jest wysokość bazowa), potem kafelek pod graczem
     const o = heightField.originTile, s = heightField.worldToTile(spawn.x, spawn.z);
-    const first = requestTile(o.tx, o.ty).promise;
+    // Kafelek punktu zerowego regionu daje tylko wysokość bazową, więc bierzemy z niego sam teren (OSM dopiero, gdy gracz podejdzie bliżej): po szybkiej podróży leży on kilka km od celu,
+    // a jego OSM potrafił blokować ekran podróży przez ~30 s
+    const first = requestTile(o.tx, o.ty, !(s.tx === o.tx && s.ty === o.ty)).promise;
     return first.then(() => (s.tx === o.tx && s.ty === o.ty) ? null : requestTile(s.tx, s.ty).promise);
 }
 
@@ -234,7 +236,7 @@ let inflight = 0;
 // =====================================================================
 const tiles = new Map();        // "tx,ty" -> stan kafelka
 
-function requestTile(tx, ty) {
+function requestTile(tx, ty, terrainOnly) {
     const key = `${tx},${ty}`;
     let t = tiles.get(key);
     if (!t) {
@@ -243,20 +245,20 @@ function requestTile(tx, ty) {
     }
     const now = performance.now();
     if (t.state === 'idle' || (t.state === 'failed' && now >= t.retryAt)) {
-        loadTile(t);
-    } else if (t.state === 'ready' && t.osmState === 'failed' && now >= t.osmRetryAt) {
-        loadOsmOnly(t);
+        loadTile(t, terrainOnly);
+    } else if (t.state === 'ready' && !terrainOnly && ((t.osmState === 'failed' && now >= t.osmRetryAt) || t.osmState === 'none')) {
+        loadOsmOnly(t);        // 'none' = kafelek wzięty wcześniej tylko dla terenu
     }
     return t;
 }
 
-function loadTile(t) {
+function loadTile(t, terrainOnly) {
     const gen = worldGen;
     t.state = 'loading';
     const tk = performance.now(), tn = `${t.tx},${t.ty}`;
     const terrainP = geoService.fetchTerrainTile(t.tx, t.ty, ZOOM).then(r => { DebugLog.mark('kafelek', `${tn} teren OK po ${Math.round(performance.now() - tk)} ms`); return r; });
     // Błąd OSM nie blokuje terenu - tylko oznaczamy go do ponowienia
-    const osmP = geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => { DebugLog.mark('kafelek', `${tn} OSM OK po ${Math.round(performance.now() - tk)} ms (${el ? el.length : 0} elementów)`); return { el }; }, (err) => { DebugLog.mark('kafelek', `${tn} OSM BŁĄD po ${Math.round(performance.now() - tk)} ms: ${err && err.message || err}`); return { el: null }; });
+    const osmP = terrainOnly ? Promise.resolve({ el: null, skipped: true }) : geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => { DebugLog.mark('kafelek', `${tn} OSM OK po ${Math.round(performance.now() - tk)} ms (${el ? el.length : 0} elementów)`); return { el }; }, (err) => { DebugLog.mark('kafelek', `${tn} OSM BŁĄD po ${Math.round(performance.now() - tk)} ms: ${err && err.message || err}`); return { el: null }; });
 
     t.promise = Promise.all([terrainP, osmP]).then(([terrain, osm]) => {
         if (gen !== worldGen) return;        // kafelek ze starego miejsca (szybka podróż w międzyczasie)
@@ -267,7 +269,9 @@ function loadTile(t) {
             [copy.buffer]
         );
 
-        if (osm.el) {
+        if (osm.skipped) {
+            DebugLog.mark('kafelek', `${tn} tylko teren (OSM dopiero, gdy będzie potrzebny)`);
+        } else if (osm.el) {
             sendOsm(osm.el);
             t.osmState = 'ok';
         } else {
@@ -638,7 +642,10 @@ function animate() {
     if (TravelScreen.active && !Menu.isOpen) {       // po szybkiej podróży: ekran znika, gdy okolica postaci jest już załadowana
         const p = playerGroup.position;
         const chunksOk = [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]].every(([dx, dz]) => chunkReadyAt(p.x + dx, p.z + dz));
-        if (chunksOk && spawnOsmOk()) { const pt = tiles.get(heightField.worldToTile(p.x, p.z).tx + ',' + heightField.worldToTile(p.x, p.z).ty); DebugLog.mark('podróż', `ekran znika po ${Math.round(performance.now() - (TravelScreen._t0 || 0))} ms, OSM pod graczem: ${pt ? pt.osmState : 'brak'}`); TravelScreen.finish(); }
+        if (chunksOk && spawnOsmOk()) {
+            if (!TravelScreen._logged) { TravelScreen._logged = true; const tp = heightField.worldToTile(p.x, p.z), pt = tiles.get(tp.tx + ',' + tp.ty); DebugLog.mark('podróż', `ekran znika po ${Math.round(performance.now() - (TravelScreen._t0 || 0))} ms, OSM pod graczem: ${pt ? pt.osmState : 'brak'}`); }
+            TravelScreen.finish();
+        }
         else TravelScreen.setText(chunksOk ? 'Pobieram drogi i budynki…' : 'Ładuję okolicę…');
     }
     Places.tick(playerGroup.position.x, playerGroup.position.z, delta);   // nazwy i herby miejscowości (lokalnie)
