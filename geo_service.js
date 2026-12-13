@@ -235,6 +235,12 @@ class GeoService {
         for (const t of tiles || []) if (t && Number.isFinite(t.tx) && Number.isFinite(t.ty) && Array.isArray(t.elements)) await this.cachePut(`osm3:${zoom}/${t.tx}/${t.ty}`, { t: Date.now(), elements: t.elements });
     }
 
+    // Jak primeOsm, ale dla minimapy (ovw1, z12) i miejscowości (plc1, z11): paczka od serwera zawiera i je, żeby mapa nie czekała na Overpass
+    async primeExtra(prefix, part) {
+        if (!part || !Number.isFinite(part.z)) return;
+        for (const t of part.tiles || []) if (t && Number.isFinite(t.tx) && Number.isFinite(t.ty) && Array.isArray(t.elements)) await this.cachePut(`${prefix}:${part.z}/${t.tx}/${t.ty}`, { t: Date.now(), elements: t.elements });
+    }
+
     // ---------- Uproszczony OSM dla mapy (duży kafelek, tylko woda, lasy, osiedla i główne drogi) ----------
     async fetchOverviewForTile(tx, ty, zoom = 12) {
         const cacheKey = `ovw1:${zoom}/${tx}/${ty}`;

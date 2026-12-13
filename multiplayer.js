@@ -193,7 +193,7 @@ const Multiplayer = {
     // Paczka OSM okolicy celu (gzip dekoduje przeglądarka): { z, tiles:[{tx,ty,elements}] } albo null (serwer nie ma - klient pobierze sam)
     async fetchQuestOsm(qid) {
         const base = this.serverUrl(); if (!base || !qid) return null;
-        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 50000);
         try {
             const res = await fetch(base.replace(/\/+$/, '') + '/quest-osm/' + encodeURIComponent(qid), { signal: ac.signal });
             if (!res.ok) return null;

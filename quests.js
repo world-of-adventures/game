@@ -30,13 +30,13 @@ const Quests = {
         const same = this._quest && this._quest.id === q.id;
         let seen = same ? this._quest.seen : false;
         if (!same) { try { const o = JSON.parse(localStorage.getItem('woa_quest') || 'null'); if (o && o.id === q.id) seen = !!o.seen; } catch (e) { } }       // po przeładowaniu ten sam wykrzyknik nie wraca
-        this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen };
+        this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen, ready: q.ready !== false };      // ready=false: serwer jeszcze przygotowuje mapę celu (np. po restarcie)
         this._save(); this._sync(); if (this.isOpen) this._render();
         if (typeof postGates === 'function') postGates();
     },
     _save() { try { if (this._quest) localStorage.setItem('woa_quest', JSON.stringify(this._quest)); else localStorage.removeItem('woa_quest'); } catch (e) { } },
     // wykrzyknik nad tablicą: gdy zadanie jest gotowe i jeszcze go nie otwarto
-    _sync() { if (typeof NoticeBoard !== 'undefined') NoticeBoard.setMark(!!(this._quest && !this._quest.seen)); },
+    _sync() { if (typeof NoticeBoard !== 'undefined') NoticeBoard.setMark(!!(this._quest && this._quest.ready !== false && !this._quest.seen)); },
 
     _build() {
         if (this._el) return;
@@ -98,10 +98,13 @@ const Quests = {
         q.appendChild(this._mk('p', 'qw-dim', 'Miejsce: ' + (Q.name || 'cmentarz') + (Q.where ? ' (okolice: ' + Q.where + ')' : '')));
         q.appendChild(this._mk('p', 'qw-dim', 'Nagroda: wkrótce. Ogłoszenie wisi jeszcze ok. ' + (mins >= 60 ? '1 godz.' : mins + ' min') + '.'));
         const row = this._mk('div', 'qw-row');
-        const go = this._mk('button', 'qw-btn', 'Szybka podróż');
-        go.addEventListener('click', () => this._travel());
+        const ready = Q.ready !== false;
+        const go = this._mk('button', 'qw-btn', ready ? 'Szybka podróż' : 'Przygotowuję miejsce…');
+        if (!ready) go.disabled = true;                                    // serwer pobiera mapę celu; gdy skończy, okno odświeży się samo (nowe 'quest' z ready=true)
+        go.addEventListener('click', () => { if (this._quest && this._quest.ready !== false) this._travel(); });
         row.appendChild(go);
         q.appendChild(row);
+        if (!ready) q.appendChild(this._mk('p', 'qw-dim', 'Mapa okolicy cmentarza jeszcze się przygotowuje, to potrwa do kilku minut. Przycisk włączy się sam.'));
         q.appendChild(this._mk('p', 'qw-dim', 'Podróż przeniesie Cię przed wejście na cmentarz. W razie śmierci wrócisz tam, gdzie się pojawiłeś.'));
         return [q];
     },

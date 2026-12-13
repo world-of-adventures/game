@@ -67,10 +67,10 @@ function startWorld(loc, live) {
 // =====================================================================
 let worldSwitching = false;
 
-// Ekran podróży znika dopiero, gdy kafelek pod graczem ma już dane OSM (drogi, budynki, woda); najdłużej czekamy 35 s, potem gra dociąga je w tle
+// Ekran podróży znika dopiero, gdy kafelek pod graczem ma już dane OSM (drogi, budynki, woda); najdłużej czekamy 60 s, potem gra dociąga je w tle
 function spawnOsmOk() {
     const p = playerGroup.position, tt = heightField.worldToTile(p.x, p.z), t = tiles.get(tt.tx + ',' + tt.ty);
-    return !!t && (t.osmState === 'ok' || performance.now() - (TravelScreen._t0 || 0) > 35000);
+    return !!t && (t.osmState === 'ok' || performance.now() - (TravelScreen._t0 || 0) > 60000);
 }
 
 // Kafelki zoom ZOOM pod punktem i sąsiednie w promieniu PREFETCH (tak samo jak ładuje je gra)
@@ -89,7 +89,7 @@ const prewarmed = new Set();
 async function prewarmTarget(qid, lat, lon) {
     let had = false;
     try {
-        const job = [(async () => { const pack = qid ? await Multiplayer.fetchQuestOsm(qid) : null; if (pack) { await geoService.primeOsm(pack.z, pack.tiles); had = true; } })()];
+        const job = [(async () => { const pack = qid ? await Multiplayer.fetchQuestOsm(qid) : null; if (pack) { await geoService.primeOsm(pack.z, pack.tiles); await geoService.primeExtra('ovw1', pack.ovw); await geoService.primeExtra('plc1', pack.plc); had = true; } })()];
         for (const t of tilesNear(lat, lon)) job.push(geoService.fetchTerrainTile(t.tx, t.ty, ZOOM).catch(() => { }));
         await Promise.all(job);
     } catch (e) { }
@@ -152,7 +152,9 @@ async function travelTo(t) {
         dest = { lat: r.lat, lon: r.lon, accuracy: 0, source: 'travel', note: r.name || t.name, face: Number.isFinite(r.faceLat) ? { lat: r.faceLat, lon: r.faceLon } : null };
         Multiplayer.paused = true;                       // serwer już wie, że jesteśmy w nowym miejscu; stary stan nie może iść do nowego regionu
         TravelScreen.setText('Pobieram mapę okolicy…');
-        await Promise.race([warm, new Promise(res => setTimeout(res, 20000))]);        // gotowe w cache (albo po 20 s idziemy dalej: gra dociągnie sama)
+        // paczkę gotową na serwerze (ready) czekamy do 60 s (jest duża: kafelki, minimapa, miejscowości), inaczej po 20 s idziemy dalej i gra dociąga sama
+        const q0 = typeof Quests !== 'undefined' && Quests._quest, wait = (!t.home && q0 && q0.id === t.qid && q0.ready !== false) ? 60000 : 20000;
+        await Promise.race([warm, new Promise(res => setTimeout(res, wait))]);
         teardownWorld();
         await startWorld(dest, true);
         playerGroup.position.set(spawn.x, playerHeight(spawn.x, spawn.z), spawn.z);
