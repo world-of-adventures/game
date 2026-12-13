@@ -99,12 +99,18 @@ const Hud = {
             '<div class="hp-head"><span>Ustawienia i informacje</span><button class="hp-x" aria-label="Zamknij">×</button></div>' +
             '<div class="hp-sec">Serwer</div><div class="hp-box hp-status"></div>' +
             '<div class="hp-sec">Informacje o grze</div><div class="hp-box hp-info"></div>' +
+            '<button class="hp-btn hp-log" style="display:none">Kopiuj logi</button>' +
             '<button class="hp-btn hp-full">Pełny ekran</button>' +
             '<button class="hp-btn hp-menu">Powrót do menu</button></div>';
         document.body.appendChild(p);
         p.addEventListener('click', (e) => { if (e.target === p) this.close(); });
         p.querySelector('.hp-x').addEventListener('click', () => this.close());
         p.querySelector('.hp-menu').addEventListener('click', () => this.toMenu());
+        const lg = p.querySelector('.hp-log');        // dziennik do diagnozy: widzi go tylko wskazane konto (debuglog.js)
+        lg.addEventListener('click', async () => {
+            const ok = await DebugLog.copy(); lg.textContent = ok ? 'Skopiowano (' + DebugLog._buf.length + ' wpisów)' : 'Nie udało się skopiować';
+            setTimeout(() => { lg.textContent = 'Kopiuj logi'; }, 2500);
+        });
         const fs = p.querySelector('.hp-full'), root = document.documentElement;
         const paint = () => { fs.textContent = document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'; };
         if (!root.requestFullscreen) fs.style.display = 'none';      // np. iPhone/Safari nie wspiera
@@ -113,7 +119,7 @@ const Hud = {
             else if (document.exitFullscreen) document.exitFullscreen();
         });
         document.addEventListener('fullscreenchange', paint);
-        this._dom = { panel: p, status: p.querySelector('.hp-status'), info: p.querySelector('.hp-info') };
+        this._dom = { panel: p, status: p.querySelector('.hp-status'), info: p.querySelector('.hp-info'), log: lg };
         const dbg = document.getElementById('debug-info');       // tekst z main.js (trójkąty, chunki...) przenosimy do okna
         if (dbg) this._dom.info.appendChild(dbg);
     },
@@ -200,6 +206,7 @@ const Hud = {
         if (typeof Crafting !== 'undefined' && Crafting.isOpen) Crafting.close();
         if (typeof Sheet !== 'undefined' && Sheet.isOpen) Sheet.close();
         this.isOpen = true; this._dom.panel.classList.add('open');
+        if (this._dom.log) this._dom.log.style.display = (typeof DebugLog !== 'undefined' && DebugLog.allowed()) ? '' : 'none';
     },
     close() { this.isOpen = false; if (this._dom) this._dom.panel.classList.remove('open'); },
 

@@ -31,6 +31,7 @@ const Quests = {
         let seen = same ? this._quest.seen : false;
         if (!same) { try { const o = JSON.parse(localStorage.getItem('woa_quest') || 'null'); if (o && o.id === q.id) seen = !!o.seen; } catch (e) { } }       // po przeładowaniu ten sam wykrzyknik nie wraca
         this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen, ready: q.ready !== false };      // ready=false: serwer jeszcze przygotowuje mapę celu (np. po restarcie)
+        DebugLog.mark('zadanie', `od serwera: ${q.id} gotowe=${q.ready !== false} zostało ${Math.round((+q.left || 0) / 60000)} min`);
         this._save(); this._sync(); if (this.isOpen) this._render();
         if (typeof postGates === 'function') postGates();
     },

@@ -194,12 +194,14 @@ const Multiplayer = {
     async fetchQuestOsm(qid) {
         const base = this.serverUrl(); if (!base || !qid) return null;
         const ac = new AbortController(), to = setTimeout(() => ac.abort(), 50000);
+        const t0 = performance.now();
         try {
             const res = await fetch(base.replace(/\/+$/, '') + '/quest-osm/' + encodeURIComponent(qid), { signal: ac.signal });
-            if (!res.ok) return null;
+            if (!res.ok) { DebugLog.mark('paczka', `serwer: HTTP ${res.status} po ${Math.round(performance.now() - t0)} ms`); return null; }
             const j = await res.json();
+            DebugLog.mark('paczka', `pobrana po ${Math.round(performance.now() - t0)} ms: kafelki ${j && j.tiles ? j.tiles.length : 0}, minimapa ${j && j.ovw ? 'tak' : 'nie'}, miejscowości ${j && j.plc ? 'tak' : 'nie'}`);
             return j && Array.isArray(j.tiles) ? j : null;
-        } catch (e) { return null; } finally { clearTimeout(to); }
+        } catch (e) { DebugLog.mark('paczka', `błąd po ${Math.round(performance.now() - t0)} ms: ${e && e.message || e}`); return null; } finally { clearTimeout(to); }
     },
     // Świat jest już przestawiony na nowe miejsce: czyścimy innych graczy i wrogów starego regionu i wznawiamy wysyłanie stanu (serwer odeśle wyczerpane rośliny nowego regionu)
     afterTravel() {

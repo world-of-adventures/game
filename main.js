@@ -139,11 +139,13 @@ function facePlayer(ll) {
 async function travelTo(t) {
     if (worldSwitching) return false;
     worldSwitching = true;
-    let dest = null;
+    let dest = null; const tt0 = performance.now(), ms = () => Math.round(performance.now() - tt0);
     try {
+        DebugLog.mark('podróż', `start: ${t.home ? 'powrót' : 'zadanie ' + t.qid}, cel ${t.name}`);
         TravelScreen.setText('Łączę z serwerem…');
-        const warm = prewarmTarget(t.home ? null : t.qid, t.lat, t.lon);                 // równolegle z odpowiedzią serwera: paczka OSM i kafelki terenu celu do cache
+        const warm = prewarmTarget(t.home ? null : t.qid, t.lat, t.lon); warm.then(had => DebugLog.mark('podróż', `paczka OSM z serwera: ${had ? 'JEST' : 'BRAK (gra pobierze sama z Overpass)'} po ${ms()} ms`));                 // równolegle z odpowiedzią serwera: paczka OSM i kafelki terenu celu do cache
         const r = await Multiplayer.travel(t.home ? 'home' : t.qid, { lat: t.lat, lon: t.lon, faceLat: t.face.lat, faceLon: t.face.lon, name: t.name });
+        DebugLog.mark('podróż', `serwer odpowiedział: ${r.ok ? 'OK' : 'ODMOWA ' + r.reason} po ${ms()} ms`);
         if (!r.ok) {
             TravelScreen.finish(true);
             Inventory.toast(r.reason === 'expired' ? 'To ogłoszenie już wygasło' : 'Nie udało się wyruszyć w podróż');
@@ -155,8 +157,10 @@ async function travelTo(t) {
         // paczkę gotową na serwerze (ready) czekamy do 60 s (jest duża: kafelki, minimapa, miejscowości), inaczej po 20 s idziemy dalej i gra dociąga sama
         const q0 = typeof Quests !== 'undefined' && Quests._quest, wait = (!t.home && q0 && q0.id === t.qid && q0.ready !== false) ? 60000 : 20000;
         await Promise.race([warm, new Promise(res => setTimeout(res, wait))]);
+        DebugLog.mark('podróż', `koniec czekania na dane celu po ${ms()} ms (limit ${wait / 1000} s), przestawiam świat`);
         teardownWorld();
         await startWorld(dest, true);
+        DebugLog.mark('podróż', `świat przestawiony po ${ms()} ms, pierwsze kafelki terenu gotowe`);
         playerGroup.position.set(spawn.x, playerHeight(spawn.x, spawn.z), spawn.z);
         if (dest.face) facePlayer(dest.face);
         Multiplayer.afterTravel();
@@ -249,9 +253,10 @@ function requestTile(tx, ty) {
 function loadTile(t) {
     const gen = worldGen;
     t.state = 'loading';
-    const terrainP = geoService.fetchTerrainTile(t.tx, t.ty, ZOOM);
+    const tk = performance.now(), tn = `${t.tx},${t.ty}`;
+    const terrainP = geoService.fetchTerrainTile(t.tx, t.ty, ZOOM).then(r => { DebugLog.mark('kafelek', `${tn} teren OK po ${Math.round(performance.now() - tk)} ms`); return r; });
     // Błąd OSM nie blokuje terenu - tylko oznaczamy go do ponowienia
-    const osmP = geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => ({ el }), () => ({ el: null }));
+    const osmP = geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => { DebugLog.mark('kafelek', `${tn} OSM OK po ${Math.round(performance.now() - tk)} ms (${el ? el.length : 0} elementów)`); return { el }; }, (err) => { DebugLog.mark('kafelek', `${tn} OSM BŁĄD po ${Math.round(performance.now() - tk)} ms: ${err && err.message || err}`); return { el: null }; });
 
     t.promise = Promise.all([terrainP, osmP]).then(([terrain, osm]) => {
         if (gen !== worldGen) return;        // kafelek ze starego miejsca (szybka podróż w międzyczasie)
@@ -284,13 +289,16 @@ function loadTile(t) {
 function loadOsmOnly(t) {
     const gen = worldGen;
     t.osmState = 'loading';
+    const tk = performance.now(), tn = `${t.tx},${t.ty}`;
     geoService.fetchOsmForTile(t.tx, t.ty, ZOOM).then(el => {
         if (gen !== worldGen) return;
+        DebugLog.mark('kafelek', `${tn} OSM (ponowienie ${t.osmFails + 1}) OK po ${Math.round(performance.now() - tk)} ms`);
         sendOsm(el);
         t.osmState = 'ok';
         invalidateTileChunks(t);   // chunki wygenerowane bez dróg/budynków zostaną zrobione od nowa
-    }).catch(() => {
+    }).catch((err) => {
         if (gen !== worldGen) return;
+        DebugLog.mark('kafelek', `${tn} OSM (ponowienie ${t.osmFails + 1}) BŁĄD po ${Math.round(performance.now() - tk)} ms: ${err && err.message || err}`);
         t.osmFails++;
         t.osmState = 'failed';
         t.osmRetryAt = performance.now() + Math.min(120000, (TravelScreen.active ? 4000 : 15000) * t.osmFails);
@@ -325,12 +333,13 @@ function loadOverview() {
     for (const [tx, ty] of list) {
         const key = tx + ',' + ty, st = overview.get(key);
         if (st === 'loading' || st === 'ok' || (typeof st === 'number' && performance.now() < st)) continue;
-        overview.set(key, 'loading'); const gen = worldGen;
+        overview.set(key, 'loading'); const gen = worldGen, ok0 = performance.now();
         geoService.fetchOverviewForTile(tx, ty, OVERVIEW_ZOOM).then(el => {
             if (gen !== worldGen) return;
+            DebugLog.mark('minimapa', `${key} OK po ${Math.round(performance.now() - ok0)} ms (${el ? el.length : 0} elementów)`);
             { const op = overviewParser.parse(el); MapWin.addOsm(op, true); Places.addAreas(op && op.areas); }
             overview.set(key, 'ok');
-        }).catch(() => { if (gen === worldGen) overview.set(key, performance.now() + 60000); });
+        }).catch((err) => { DebugLog.mark('minimapa', `${key} BŁĄD po ${Math.round(performance.now() - ok0)} ms: ${err && err.message || err}`); if (gen === worldGen) overview.set(key, performance.now() + 60000); });
     }
 }
 MapWin.onOpen = loadOverview;
@@ -629,7 +638,7 @@ function animate() {
     if (TravelScreen.active && !Menu.isOpen) {       // po szybkiej podróży: ekran znika, gdy okolica postaci jest już załadowana
         const p = playerGroup.position;
         const chunksOk = [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]].every(([dx, dz]) => chunkReadyAt(p.x + dx, p.z + dz));
-        if (chunksOk && spawnOsmOk()) TravelScreen.finish();
+        if (chunksOk && spawnOsmOk()) { const pt = tiles.get(heightField.worldToTile(p.x, p.z).tx + ',' + heightField.worldToTile(p.x, p.z).ty); DebugLog.mark('podróż', `ekran znika po ${Math.round(performance.now() - (TravelScreen._t0 || 0))} ms, OSM pod graczem: ${pt ? pt.osmState : 'brak'}`); TravelScreen.finish(); }
         else TravelScreen.setText(chunksOk ? 'Pobieram drogi i budynki…' : 'Ładuję okolicę…');
     }
     Places.tick(playerGroup.position.x, playerGroup.position.z, delta);   // nazwy i herby miejscowości (lokalnie)
