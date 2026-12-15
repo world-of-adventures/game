@@ -88,19 +88,23 @@ function tilesNear(lat, lon) {
 
 // Dane celu do cache telefonu: paczka OSM od serwera (jeśli ją ma) i kafelki terenu. Zwraca true, gdy paczka była.
 const prewarmed = new Set();
-async function prewarmTarget(qid, lat, lon) {
-    let had = false;
+let prewarmedSelf = false;
+async function prewarmTarget(qid, lat, lon, osmSelf) {
+    let had = false, self = false;
     try {
         const job = [(async () => { const pack = qid ? await Multiplayer.fetchQuestOsm(qid) : null; if (pack) { await geoService.primeOsm(pack.z, pack.tiles); await geoService.primeExtra('ovw1', pack.ovw); await geoService.primeExtra('plc1', pack.plc); had = true; } })()];
         for (const t of tilesNear(lat, lon)) job.push(geoService.fetchTerrainTile(t.tx, t.ty, ZOOM).catch(() => { }));
         await Promise.all(job);
+        // serwer nie ma paczki (np. Overpass mu odmawia): kafelek wejścia pobieramy sami, gdy gracz ogląda zadanie, więc po podróży jest już w cache
+        if (!had && osmSelf) { const nn = Math.pow(2, ZOOM), ctx = Math.floor((lon + 180) / 360 * nn), cty = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * nn); await geoService.fetchOsmForTile(ctx, cty, ZOOM); self = true; }
     } catch (e) { }
+    if (self) prewarmedSelf = true;
     return had;
 }
 // Wołane, gdy gracz otwiera okno zadania: dane celu pobierają się w tle, więc po stuknięciu "Szybka podróż" są już na miejscu
 function prewarmQuest(q) {
     if (!q || !q.id || !q.ent || prewarmed.has(q.id) || worldSwitching) return;
-    prewarmTarget(q.id, q.ent.lat, q.ent.lon).then((had) => { if (had) prewarmed.add(q.id); });
+    prewarmTarget(q.id, q.ent.lat, q.ent.lon, true).then((had) => { if (had || prewarmedSelf) prewarmed.add(q.id); prewarmedSelf = false; });
 }
 let worldGen = 0;        // numer "wcielenia" świata: spóźnione odpowiedzi ze starego miejsca (kafelki, OSM) są ignorowane po szybkiej podróży
 
@@ -156,8 +160,8 @@ async function travelTo(t) {
         dest = { lat: r.lat, lon: r.lon, accuracy: 0, source: 'travel', note: r.name || t.name, face: Number.isFinite(r.faceLat) ? { lat: r.faceLat, lon: r.faceLon } : null };
         Multiplayer.paused = true;                       // serwer już wie, że jesteśmy w nowym miejscu; stary stan nie może iść do nowego regionu
         TravelScreen.setText('Pobieram mapę okolicy…');
-        // paczkę gotową na serwerze (ready) czekamy do 60 s (jest duża: kafelki, minimapa, miejscowości), inaczej po 20 s idziemy dalej i gra dociąga sama
-        const q0 = typeof Quests !== 'undefined' && Quests._quest, wait = (!t.home && q0 && q0.id === t.qid && q0.ready !== false) ? 60000 : 20000;
+        // paczkę gotową na serwerze (pack) czekamy do 60 s (jest duża: kafelki, minimapa, miejscowości), inaczej po 20 s idziemy dalej i gra dociąga sama
+        const q0 = typeof Quests !== 'undefined' && Quests._quest, wait = (!t.home && q0 && q0.id === t.qid && (q0.pack !== undefined ? q0.pack : q0.ready !== false)) ? 60000 : 20000;
         await Promise.race([warm, new Promise(res => setTimeout(res, wait))]);
         DebugLog.mark('podróż', `koniec czekania na dane celu po ${ms()} ms (limit ${wait / 1000} s), przestawiam świat`);
         teardownWorld();
