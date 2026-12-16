@@ -30,8 +30,8 @@ const Quests = {
         const same = this._quest && this._quest.id === q.id;
         let seen = same ? this._quest.seen : false;
         if (!same) { try { const o = JSON.parse(localStorage.getItem('woa_quest') || 'null'); if (o && o.id === q.id) seen = !!o.seen; } catch (e) { } }       // po przeładowaniu ten sam wykrzyknik nie wraca
-        this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen, ready: q.ready !== false, pack: q.pack !== undefined ? !!q.pack : q.ready !== false };      // pack: serwer ma gotową paczkę mapy celu (bez niej gra pobierze dane sama)
-        DebugLog.mark('zadanie', `od serwera: ${q.id} gotowe=${q.ready !== false} paczka=${q.pack !== undefined ? !!q.pack : '?'} zostało ${Math.round((+q.left || 0) / 60000)} min`);
+        this._quest = { id: q.id, name: q.name || '', where: q.where || '', ent: q.ent, exp: Date.now() + Math.max(0, +q.left || 0), seen, ready: q.ready !== false, pack: q.pack !== undefined ? !!q.pack : q.ready !== false, goal: Math.max(1, +q.goal || 20), kills: Math.max(0, +q.kills || 0), done: !!q.done };      // pack: serwer ma gotową paczkę mapy celu (bez niej gra pobierze dane sama)
+        DebugLog.mark('zadanie', `od serwera: ${q.id} gotowe=${q.ready !== false} paczka=${q.pack !== undefined ? !!q.pack : '?'} zombie=${q.kills || 0}/${q.goal || '?'} zostało ${Math.round((+q.left || 0) / 60000)} min`);
         this._save(); this._sync(); if (this.isOpen) this._render();
         if (typeof postGates === 'function') postGates();
     },
@@ -57,6 +57,7 @@ const Quests = {
             #quest-win .qw-q h3 { margin: 0 0 6px; font-size: 17px; color: #ffd98a; }
             #quest-win .qw-q p { margin: 4px 0; font-size: 14px; line-height: 1.35; color: #eee; }
             #quest-win .qw-q .qw-dim { color: #b8b0a0; font-size: 13px; }
+            #quest-win .qw-q .qw-prog { color: #e8d9a8; font-size: 14px; font-weight: 600; }
             #quest-win .qw-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
             #quest-win .qw-btn { flex: 1 1 140px; min-height: 44px; padding: 8px 12px; font-size: 15px; font-weight: bold; border-radius: 10px; border: 2px solid #5fd08a; background: #1f5a3a; color: #fff; cursor: pointer; }
             #quest-win .qw-btn.sec { border-color: rgba(255,255,255,.4); background: rgba(255,255,255,.08); font-weight: normal; }
@@ -96,6 +97,7 @@ const Quests = {
         const q = this._mk('div', 'qw-q');
         q.appendChild(this._mk('h3', '', 'Oczyść cmentarz z nieumarłych'));
         q.appendChild(this._mk('p', '', 'Nieumarli zalegli na starym cmentarzu. Zbierz drużynę i przepędź ich, zanim wyjdą poza jego mury.'));
+        q.appendChild(this._mk('p', 'qw-prog', Q.done ? 'Cmentarz oczyszczony! Dziękujemy wszystkim, którzy pomogli.' : 'Pokonani nieumarli (razem z innymi graczami): ' + Q.kills + ' / ' + Q.goal));
         q.appendChild(this._mk('p', 'qw-dim', 'Miejsce: ' + (Q.name || 'cmentarz') + (Q.where ? ' (okolice: ' + Q.where + ')' : '')));
         q.appendChild(this._mk('p', 'qw-dim', 'Nagroda: wkrótce. Ogłoszenie wisi jeszcze ok. ' + (mins >= 60 ? '1 godz.' : mins + ' min') + '.'));
         const row = this._mk('div', 'qw-row');

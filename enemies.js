@@ -4,7 +4,7 @@
 //  Nowy typ wroga: dopisz model w _makeWolf (albo podobną funkcję) i wybierz go po polu `type` z serwera.
 // =====================================================================
 const Enemies = {
-    config: { interp: 10, maxWolves: 12, hurtFlash: 0.35, barSeconds: 6 },
+    config: { interp: 10, maxWolves: 28, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2 },      // maxWolves: ile wrogów (wilki + zombie) naraz
 
     _scene: null, _player: null, _wolves: new Map(), _arrows: [],
     hp: 100, maxHp: 100, _hurtT: -99, _t: 0, _shown: false,
@@ -35,6 +35,16 @@ const Enemies = {
             return rig.root;
         }
         return this._makeWolfBasic();
+    },
+    // Zombie (pole type 'z' z serwera) modelem z zombie_model.js (bez fryzury); gdy brak SkinnedMesh (testy z atrapą THREE) - prosty model z brył
+    _makeZombie(id) {
+        if (typeof ZombieModel !== 'undefined' && typeof Player !== 'undefined' && Player.config && THREE.SkinnedMesh) {
+            let h = 7; for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
+            const z = ZombieModel.create(Math.abs(h) + 1);
+            z.root.userData = { rig: z, zombie: true };
+            return z.root;
+        }
+        const g = this._makeWolfBasic(); g.userData.zombie = true; return g;
     },
     _makeWolfBasic() {
         const g = new THREE.Group(), body = new THREE.Group(), M = this._mat, B = this._geo.box;
@@ -85,10 +95,12 @@ const Enemies = {
             const m = geoService.latlonToM(e.lat, e.lon);
             let w = this._wolves.get(e.id);
             if (!w) {
-                const group = this._makeWolf(), bar = this._makeBar();
+                const isZ = e.type === 'z';
+                const group = isZ ? this._makeZombie(e.id) : this._makeWolf(), bar = this._makeBar();
+                if (isZ) { bar.position.y = this.config.zombieBarY; if (group.userData.rig && e.st === 0) group.userData.rig.rise(); }       // zombie wstaje z grobu, gdy pojawia się spokojny
                 group.add(bar); group.position.set(m.x, 0, m.z); group.rotation.y = e.rot || 0;
                 this._scene.add(group);
-                w = { id: e.id, group, bar, tx: m.x, tz: m.z, rot: e.rot || 0, hp: e.hp, mx: e.mx || 20, st: e.st || 0, flash: 0, moveV: 0, y: null };
+                w = { id: e.id, group, bar, type: isZ ? 'z' : 'w', tx: m.x, tz: m.z, rot: e.rot || 0, hp: e.hp, mx: e.mx || (isZ ? 30 : 20), st: e.st || 0, flash: 0, moveV: 0, y: null };
                 this._wolves.set(e.id, w);
             }
             if (e.hp < w.hp) w.flash = this.config.hurtFlash;
@@ -102,6 +114,7 @@ const Enemies = {
         const w = this._wolves.get(id); if (!w) return;
         this._scene.remove(w.group);
         const u = w.bar.userData; if (u.tex) u.tex.dispose(); w.bar.material.dispose();
+        if (w.type === 'z' && w.group.userData && w.group.userData.rig && w.group.userData.rig.dispose) { try { w.group.userData.rig.dispose(); } catch (err) { } }
         this._wolves.delete(id);
     },
     clear() { for (const id of Array.from(this._wolves.keys())) this._remove(id); },
@@ -141,7 +154,7 @@ const Enemies = {
     onDeath() {
         this._hurtT = this._t;
         if (this._death) { this._death.style.opacity = '1'; setTimeout(() => { if (this._death) this._death.style.opacity = '0'; }, 2600); }
-        if (typeof Inventory !== 'undefined') Inventory.toast('Wilk Cię pokonał - wracasz na miejsce startu');
+        if (typeof Inventory !== 'undefined') Inventory.toast('Zostałeś pokonany - wracasz na miejsce startu');
     },
     onLoot(l) {
         if (!l || typeof Inventory === 'undefined') return;
@@ -180,7 +193,7 @@ const Enemies = {
             g.position.y = w.y === null ? h : g.position.y + (h - g.position.y) * Math.min(1, delta * 12); w.y = g.position.y;
             let dr = w.rot - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * k;
             const speed = Math.min(6, dist * this.config.interp);
-            if (u.rig) { u.rig.update(delta, speed, w.st); if (w.flash > 0) { w.flash -= delta; const f = 1 + Math.max(0, w.flash) * 0.35; g.scale.set(f, f, f); } else if (g.scale.x !== 1) g.scale.set(1, 1, 1); w.bar.visible = w.hp < w.mx; continue; }
+            if (u.rig) { u.rig.update(delta, speed, w.st, w.type === 'z' ? getHeight : undefined); if (w.flash > 0) { w.flash -= delta; const f = 1 + Math.max(0, w.flash) * 0.35; g.scale.set(f, f, f); } else if (g.scale.x !== 1) g.scale.set(1, 1, 1); w.bar.visible = w.hp < w.mx; continue; }
             u.phase += delta * (4 + speed * 2.2);
             const sw = Math.min(1, speed / 3) * 0.7;
             u.legs[0].rotation.x = Math.sin(u.phase) * sw; u.legs[3].rotation.x = Math.sin(u.phase) * sw;

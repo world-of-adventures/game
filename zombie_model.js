@@ -140,10 +140,7 @@ const ZombieModel = {
         // postrzępione skrawki koszuli zwisające z dołu tułowia
         const rag = (w, h, x, z, tilt) => { const g = new THREE.PlaneGeometry(w, h); g.translate(0, -h / 2, 0); const r = mk(g, m.shirt.color.getHex()); r.material.color.multiplyScalar(0.85); r.position.set(x, 0.02, z); r.rotation.set(tilt, rnd(-0.5, 0.5), rnd(-0.15, 0.15)); torso.add(r); own.push(r); };
         for (let i = 0; i < 5; i++) rag(rnd(0.07, 0.13), rnd(0.14, 0.3), -0.18 + i * 0.09, d.torsoR * d.torsoDepth * 0.8 * (i % 2 ? 1 : -1) * (R() < 0.5 ? 1 : 0.6), (i % 2 ? 0.2 : -0.2));
-        // ucho/hełm nie istnieją; kilka kępek rzadkich włosów
-        const hairM = mk(new THREE.ConeGeometry(0.012, 0.15, 3), 0x2a2622);
-        for (let i = 0; i < 6; i++) { const h = hairM.clone(); const a = rnd(0, Math.PI * 2), r = d.headR * 0.55; h.position.set(Math.cos(a) * r, d.headR + 0.14 + rnd(-0.03, 0.03), Math.sin(a) * r - 0.04); h.rotation.set(rnd(-0.8, 0.8), 0, rnd(-0.8, 0.8)); h.material = hairM.material; head.add(h); }
-        own.push(hairM);
+        // bez fryzury: Player.create() bez wyglądu nie dokłada włosów, a kępek rzadkich włosów celowo nie ma - zombie ma łysą czaszkę
 
         const group = new THREE.Group();
         group.add(av.root);
