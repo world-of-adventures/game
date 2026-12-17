@@ -119,6 +119,17 @@ const ZombieModel = {
         const R = this._rng(seed || 1), rnd = (a, b) => a + (b - a) * R();
         const av = Player.create();
         const m = av.mats, c = new THREE.Color();
+        // Player.create() bez wyglądu i tak nakłada domyślną fryzurę (kolorowe pasma hair.js) - zombie ma być łysy:
+        // zdejmujemy ją razem z zasobami (przy okazji ubywa kilkaset pasm na każdego zombie)
+        if (av.hairRoot) {
+            for (let i = av.hairRoot.children.length - 1; i >= 0; i--) {
+                const ch = av.hairRoot.children[i];
+                av.hairRoot.remove(ch);
+                if (ch.userData && ch.userData.ownGeometry && ch.geometry && ch.geometry.dispose) ch.geometry.dispose();
+            }
+        }
+        if (av.hair && av.hair.material && av.hair.material.dispose) av.hair.material.dispose();
+        av.hair = null;
         // odcień skóry: szaro-zielona do ziemistej, ubranie w brudnych brązach i szarościach
         m.skin.color.setRGB(rnd(0.50, 0.62), rnd(0.56, 0.66), rnd(0.42, 0.52));
         m.shirt.color.setRGB(...[[0.26, 0.21, 0.16], [0.20, 0.22, 0.24], [0.30, 0.16, 0.14], [0.17, 0.20, 0.15]][(R() * 4) | 0]);
@@ -140,7 +151,18 @@ const ZombieModel = {
         // postrzępione skrawki koszuli zwisające z dołu tułowia
         const rag = (w, h, x, z, tilt) => { const g = new THREE.PlaneGeometry(w, h); g.translate(0, -h / 2, 0); const r = mk(g, m.shirt.color.getHex()); r.material.color.multiplyScalar(0.85); r.position.set(x, 0.02, z); r.rotation.set(tilt, rnd(-0.5, 0.5), rnd(-0.15, 0.15)); torso.add(r); own.push(r); };
         for (let i = 0; i < 5; i++) rag(rnd(0.07, 0.13), rnd(0.14, 0.3), -0.18 + i * 0.09, d.torsoR * d.torsoDepth * 0.8 * (i % 2 ? 1 : -1) * (R() < 0.5 ? 1 : 0.6), (i % 2 ? 0.2 : -0.2));
-        // bez fryzury: Player.create() bez wyglądu nie dokłada włosów, a kępek rzadkich włosów celowo nie ma - zombie ma łysą czaszkę
+        // rzadkie, posklejane kępki włosów na czaszce (reszta głowy łysa)
+        const hairM = new THREE.MeshStandardMaterial({ color: 0x3a3228, roughness: 1, flatShading: true });
+        const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+        for (let i = 0; i < 6; i++) {
+            const a = rnd(0, Math.PI * 2), el = rnd(0.55, 1.15);            // kąt wokół głowy i wysokość nad równikiem
+            dir.set(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el) * 0.9 - 0.25).normalize();
+            const len = rnd(0.07, 0.13), tuft = new THREE.Mesh(new THREE.ConeGeometry(0.014, len, 4), hairM);
+            tuft.position.copy(dir).multiplyScalar(d.headR * 0.97 + len * 0.4); tuft.position.y += d.headR;
+            tuft.quaternion.setFromUnitVectors(up, dir);
+            tuft.rotateX(rnd(-0.5, 0.5)); head.add(tuft); own.push(tuft);
+        }
+        own.push({ geometry: null, material: hairM });
 
         const group = new THREE.Group();
         group.add(av.root);

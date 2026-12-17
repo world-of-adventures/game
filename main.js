@@ -708,6 +708,7 @@ window.addEventListener('resize', () => {
 Menu.onOpen = () => { Mount.dismount(); playerGroup.visible = false; };      // powrót do menu z gry: widać znów tylko krążący świat
 Menu.init(() => {
     playerGroup.visible = true;       // koniec menu: postać z gry wraca na scenę, kamera przechodzi pod kontrolę gracza
+    document.body.classList.add('game-on');     // dopiero teraz widać joystick ruchu
     Hud.refreshPortrait();            // karta gracza: głowa z aktualnego wyglądu
     console.log("Gra rozpoczęta!");
 });

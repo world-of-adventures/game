@@ -31,6 +31,7 @@
         canvas { touch-action: none; display: block; }
         /* Wirtualny Joystick */
         #joystick-zone {
+            display: none;           /* pokazuje go dopiero main.js po starcie gry (body.game-on), nie podczas ładowania i logowania */
             position: absolute;
             bottom: 40px;
             left: 40px;
@@ -42,6 +43,7 @@
             touch-action: none;
             z-index: 10;
         }
+        body.game-on #joystick-zone { display: block; }
         #joystick-knob {
             position: absolute;
             top: 35px;

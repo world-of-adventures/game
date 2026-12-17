@@ -16,6 +16,7 @@ class GeoService {
             'https://overpass-api.de/api/interpreter',
             'https://overpass.kumi.systems/api/interpreter'
         ];
+        this.hostStats = {};      // host -> { ok, fail, ms, last } (dziennik)
         this._overpassChain = Promise.resolve(); // zapytania do Overpass idą jedno po drugim
         this._dbPromise = null;
 
@@ -284,26 +285,80 @@ class GeoService {
         return run;
     }
 
+    // Zamienia błąd zapytania na krótki, zrozumiały powód (do dziennika i do testu serwerów)
+    _overpassReason(e) {
+        const m = String((e && e.message) || e || '');
+        if (e && e.name === 'AbortError') return 'przekroczony czas';
+        if (/^Overpass HTTP (\d+)/.test(m)) return m.replace('Overpass ', '');
+        if (/XML/.test(m)) return 'XML zamiast danych (serwer zajęty albo limit)';
+        if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'brak połączenia albo CORS (serwer nie zezwala przeglądarce)';
+        return m.slice(0, 80);
+    }
+    // Jedno zapytanie do jednego serwera; zwraca { elements, base } (base = czas danych serwera) albo rzuca błąd z czytelnym powodem
+    async _overpassOne(host, query, timeoutMs) {
+        const res = await this._fetch(host, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'data=' + encodeURIComponent(query)
+        }, timeoutMs || 100000);
+        if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
+        const text = await res.text();
+        if (/^\s*</.test(text)) throw new Error('Overpass: odpowiedź XML');       // serwer zajęty/limit: zamiast JSON dał stronę błędu
+        const data = JSON.parse(text);
+        if (data.remark && /timed out|out of memory/i.test(data.remark)) throw new Error('Overpass: ' + data.remark);
+        return { elements: data.elements || [], base: data.osm3s && data.osm3s.timestamp_osm_base };
+    }
+    // Statystyki serwerów z tej sesji (do dziennika): ile udanych, ile błędnych, średni czas, ostatni błąd
+    _hostNote(host, ok, ms, reason) {
+        const h = (this.hostStats[host] = this.hostStats[host] || { ok: 0, fail: 0, ms: 0, last: '' });
+        if (ok) { h.ok++; h.ms += ms; } else { h.fail++; h.last = reason; }
+    }
+    hostReport() {
+        return this.OVERPASS_HOSTS.concat(Object.keys(this.hostStats).filter(h => !this.OVERPASS_HOSTS.includes(h))).map(h => {
+            const s = this.hostStats[h] || { ok: 0, fail: 0, ms: 0, last: '' };
+            return `${h.replace(/^https:\/\//, '').replace(/\/api\/interpreter$|\/interpreter$/, '')}: udane ${s.ok}, błędy ${s.fail}` + (s.ok ? `, średnio ${Math.round(s.ms / s.ok)} ms` : '') + (s.last ? `, ostatni błąd: ${s.last}` : '');
+        });
+    }
+
     async _overpassTry(query) {
         let lastErr = null;
         for (const host of this.OVERPASS_HOSTS) {
+            const t0 = performance.now();
             try {
-                const res = await this._fetch(host, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: 'data=' + encodeURIComponent(query)
-                }, 100000);
-                if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
-                const data = await res.json();
-                if (data.remark && /timed out|out of memory/i.test(data.remark)) {
-                    throw new Error('Overpass: ' + data.remark);
-                }
-                return data.elements || [];
+                const r = await this._overpassOne(host, query, 100000);
+                this._hostNote(host, true, performance.now() - t0);
+                return r.elements;
             } catch (e) {
                 lastErr = e;
-                console.warn('[GeoService] Overpass', host, e.message || e);
+                const why = this._overpassReason(e);
+                this._hostNote(host, false, 0, why);
+                console.warn('[GeoService] Overpass', host, why);
             }
         }
         throw lastErr || new Error('Overpass niedostępny');
+    }
+
+    // Test serwerów: malutkie zapytanie do każdego kandydata (równolegle). Zwraca [{ host, ok, ms, ageH, reason }]
+    get OVERPASS_CANDIDATES() {
+        return [
+            'https://overpass-api.de/api/interpreter',
+            'https://overpass.private.coffee/api/interpreter',
+            'https://overpass.kumi.systems/api/interpreter',
+            'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+            'https://overpass.osm.jp/api/interpreter',
+            'https://overpass.openstreetmap.fr/api/interpreter',
+            'https://overpass.openstreetmap.ru/api/interpreter'
+        ];
+    }
+    async testOverpassHosts(hosts) {
+        const q = '[out:json][timeout:10];node(50.0,18.0,50.002,18.002);out 1;';
+        return Promise.all((hosts || this.OVERPASS_CANDIDATES).map(async (host) => {
+            const t0 = performance.now();
+            try {
+                const r = await this._overpassOne(host, q, 15000), ms = Math.round(performance.now() - t0);
+                const t = r.base ? Date.parse(r.base) : NaN, ageH = Number.isFinite(t) ? Math.round((Date.now() - t) / 3600e3) : null;
+                return { host, ok: true, ms, ageH };
+            } catch (e) { return { host, ok: false, ms: Math.round(performance.now() - t0), reason: this._overpassReason(e) }; }
+        }));
     }
 }

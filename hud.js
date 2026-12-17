@@ -99,6 +99,7 @@ const Hud = {
             '<div class="hp-head"><span>Ustawienia i informacje</span><button class="hp-x" aria-label="Zamknij">×</button></div>' +
             '<div class="hp-sec">Serwer</div><div class="hp-box hp-status"></div>' +
             '<button class="hp-btn hp-log" style="display:none">Kopiuj logi</button>' +
+            '<button class="hp-btn hp-ovt">Test serwerów map</button><div class="hp-box hp-ovr" style="display:none;font-size:12px;line-height:1.5;white-space:pre-wrap"></div>' +
             '<div class="hp-sec">Informacje o grze</div><div class="hp-box hp-info"></div>' +
             '<button class="hp-btn hp-full">Pełny ekran</button>' +
             '<button class="hp-btn hp-menu">Powrót do menu</button></div>';
@@ -110,6 +111,18 @@ const Hud = {
         lg.addEventListener('click', async () => {
             const ok = await DebugLog.copy(); lg.textContent = ok ? 'Skopiowano (' + DebugLog._buf.length + ' wpisów)' : 'Nie udało się skopiować';
             setTimeout(() => { lg.textContent = 'Kopiuj logi'; }, 2500);
+        });
+        const ot = p.querySelector('.hp-ovt'), orr = p.querySelector('.hp-ovr');      // test serwerów map: które Overpass odpowiadają z tego telefonu
+        ot.addEventListener('click', async () => {
+            if (ot.disabled) return;
+            ot.disabled = true; ot.textContent = 'Testuję serwery…'; orr.style.display = 'block'; orr.textContent = 'Wysyłam małe zapytanie do każdego serwera…';
+            try {
+                const res = await geoService.testOverpassHosts();
+                const lines = res.map(r => (r.ok ? '✓ ' : '✗ ') + r.host.replace(/^https:\/\//, '').replace(/\/api\/interpreter$|\/interpreter$/, '') + ' - ' + (r.ok ? r.ms + ' ms' + (r.ageH !== null ? ', dane sprzed ' + r.ageH + ' h' : '') : r.reason + ' (' + r.ms + ' ms)'));
+                orr.textContent = lines.join('\n');
+                DebugLog.mark('test serwerów', lines.join(' | '));
+            } catch (e) { orr.textContent = 'Test nie wyszedł: ' + (e && e.message || e); }
+            ot.disabled = false; ot.textContent = 'Test serwerów map';
         });
         const fs = p.querySelector('.hp-full'), root = document.documentElement;
         const paint = () => { fs.textContent = document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'; };

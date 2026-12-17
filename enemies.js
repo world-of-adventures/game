@@ -4,7 +4,7 @@
 //  Nowy typ wroga: dopisz model w _makeWolf (albo podobną funkcję) i wybierz go po polu `type` z serwera.
 // =====================================================================
 const Enemies = {
-    config: { interp: 10, maxWolves: 28, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2 },      // maxWolves: ile wrogów (wilki + zombie) naraz
+    config: { interp: 10, follow: 8, extrapolate: 0.3, maxWolves: 28, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2 },      // maxWolves: ile wrogów (wilki + zombie) naraz
 
     _scene: null, _player: null, _wolves: new Map(), _arrows: [],
     hp: 100, maxHp: 100, _hurtT: -99, _t: 0, _shown: false,
@@ -88,7 +88,7 @@ const Enemies = {
     // ---------- dane z serwera ----------
     apply(list) {
         if (!this._scene || !Array.isArray(list)) return;
-        const seen = new Set();
+        const seen = new Set(), nowS = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
         for (const e of list.slice(0, this.config.maxWolves)) {
             if (!e || typeof e.id !== 'string' || !Number.isFinite(e.lat) || !Number.isFinite(e.lon)) continue;
             seen.add(e.id);
@@ -100,10 +100,19 @@ const Enemies = {
                 if (isZ) { bar.position.y = this.config.zombieBarY; if (group.userData.rig && e.st === 0) group.userData.rig.rise(); }       // zombie wstaje z grobu, gdy pojawia się spokojny
                 group.add(bar); group.position.set(m.x, 0, m.z); group.rotation.y = e.rot || 0;
                 this._scene.add(group);
-                w = { id: e.id, group, bar, type: isZ ? 'z' : 'w', tx: m.x, tz: m.z, rot: e.rot || 0, hp: e.hp, mx: e.mx || (isZ ? 30 : 20), st: e.st || 0, flash: 0, moveV: 0, y: null };
+                w = { id: e.id, group, bar, type: isZ ? 'z' : 'w', tx: m.x, tz: m.z, rot: e.rot || 0, hp: e.hp, mx: e.mx || (isZ ? 30 : 20), st: e.st || 0, flash: 0, moveV: 0, y: null, px: m.x, pz: m.z, vx: 0, vz: 0, ts: nowS, age: 0 };
                 this._wolves.set(e.id, w);
             }
             if (e.hp < w.hp) w.flash = this.config.hurtFlash;
+            // prędkość z dwóch ostatnich pakietów (serwer wysyła 5 razy na sekundę): między pakietami wróg jedzie dalej z tą prędkością,
+            // dzięki temu ruch jest ciągły, a nie "skokami co 0,2 s"
+            const dtS = nowS - w.ts;
+            if (dtS > 0.05 && dtS < 1) {
+                const dn = dtS > 0.12 && dtS < 0.32 ? 0.2 : dtS,          // serwer wysyła co 0,2 s: drgania sieci nie psują prędkości
+                    vx = (m.x - w.px) / dn, vz = (m.z - w.pz) / dn, sp = Math.hypot(vx, vz), cap = sp > 12 ? 12 / sp : 1;
+                w.vx = w.vx * 0.3 + vx * cap * 0.7; w.vz = w.vz * 0.3 + vz * cap * 0.7;
+            } else if (dtS >= 1) { w.vx = 0; w.vz = 0; }
+            w.px = m.x; w.pz = m.z; w.ts = nowS; w.age = 0;
             w.tx = m.x; w.tz = m.z; w.rot = Number.isFinite(e.rot) ? e.rot : w.rot; w.hp = e.hp; w.mx = e.mx || w.mx; w.st = e.st || 0;
             this._drawBar(w.bar, w.hp, w.mx);
         }
@@ -181,18 +190,24 @@ const Enemies = {
             a.m.position.x += a.vx * delta; a.m.position.z += a.vz * delta; a.left -= delta;
             if (a.left <= 0) { this._scene.remove(a.m); this._arrows.splice(i, 1); }
         }
-        const k = Math.min(1, delta * this.config.interp);
+        const k = Math.min(1, delta * this.config.interp), kf = Math.min(1, delta * this.config.follow);
         for (const w of this._wolves.values()) {
             const g = w.group, u = g.userData;
-            const dx = w.tx - g.position.x, dz = w.tz - g.position.z, dist = Math.hypot(dx, dz);
-            if (dist > 20) { g.position.x = w.tx; g.position.z = w.tz; } else { g.position.x += dx * k; g.position.z += dz * k; }
+            // cel = ostatni pakiet przesunięty o prędkość * czas od pakietu (krótko, żeby nie odjechać, gdy pakiety nie dochodzą)
+            w.age += delta;
+            const ex = Math.min(w.age, this.config.extrapolate), ptx = w.px + w.vx * ex, ptz = w.pz + w.vz * ex;
+            const ox = g.position.x, oz = g.position.z, dx = ptx - ox, dz = ptz - oz;
+            if (Math.hypot(dx, dz) > 20) { g.position.x = ptx; g.position.z = ptz; w.vx = 0; w.vz = 0; } else { g.position.x += dx * kf; g.position.z += dz * kf; }
             // lekka kolizja kosmetyczna z drzewami/krzakami (serwer nie zna mapy)
             if (typeof Plants !== 'undefined' && Plants.resolveCollision) { try { Plants.resolveCollision(g.position, 0.3); } catch (e) {} }
             if (typeof Buildings !== 'undefined' && Buildings.resolveCollision) { try { Buildings.resolveCollision(g.position, 0.5); } catch (e) {} }
             const h = getHeight ? getHeight(g.position.x, g.position.z) : 0;
             g.position.y = w.y === null ? h : g.position.y + (h - g.position.y) * Math.min(1, delta * 12); w.y = g.position.y;
             let dr = w.rot - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * k;
-            const speed = Math.min(6, dist * this.config.interp);
+            // prędkość animacji nóg z faktycznego ruchu na ekranie (wygładzona), a nie z odległości do ostatniego pakietu (która pulsowała)
+            const inst = delta > 0 ? Math.hypot(g.position.x - ox, g.position.z - oz) / delta : 0;
+            w.moveV += (Math.min(8, inst) - w.moveV) * Math.min(1, delta * 8);
+            const speed = w.moveV < 0.15 ? 0 : Math.min(6, w.moveV);
             if (u.rig) { u.rig.update(delta, speed, w.st, w.type === 'z' ? getHeight : undefined); if (w.flash > 0) { w.flash -= delta; const f = 1 + Math.max(0, w.flash) * 0.35; g.scale.set(f, f, f); } else if (g.scale.x !== 1) g.scale.set(1, 1, 1); w.bar.visible = w.hp < w.mx; continue; }
             u.phase += delta * (4 + speed * 2.2);
             const sw = Math.min(1, speed / 3) * 0.7;
