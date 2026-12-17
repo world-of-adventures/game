@@ -7,7 +7,7 @@
 //  Ładowany jako PIERWSZY skrypt, żeby złapać też start gry.
 // =====================================================================
 const DebugLog = {
-    build: 'woa-v68',            // numer wersji gry (taki sam jak cache w sw.js): w dzienniku widać, którą wersję naprawdę załadowano
+    build: 'woa-v69',            // numer wersji gry (taki sam jak cache w sw.js): w dzienniku widać, którą wersję naprawdę załadowano
     max: 600,
     _buf: [], _t0: (typeof performance !== 'undefined' ? performance.now() : 0),
 

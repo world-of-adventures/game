@@ -12,10 +12,14 @@ class GeoService {
         this.m_per_lat = 111132.0;
         this.m_per_lon = 111320.0 * Math.cos(this.degToRad(this.START_LAT));
 
+        // Wynik testu z telefonu (2026-12-17): działał tylko openstreetmap.fr; overpass-api.de dawał 502, private.coffee (= dawny kumi) XML zamiast danych,
+        // maps.mail.ru/openstreetmap.ru przekraczały czas, osm.jp blokował CORS. Kolejność nie jest ważna: i tak wybieramy po stanie zdrowia (_orderedHosts).
         this.OVERPASS_HOSTS = [
+            'https://overpass.openstreetmap.fr/api/interpreter',
             'https://overpass-api.de/api/interpreter',
-            'https://overpass.kumi.systems/api/interpreter'
+            'https://overpass.private.coffee/api/interpreter'
         ];
+        this._health = {};        // host -> { fails (z rzędu), until (do kiedy odpoczywa), ewma (średni czas ms) }
         this.hostStats = {};      // host -> { ok, fail, ms, last } (dziennik)
         this._overpassChain = Promise.resolve(); // zapytania do Overpass idą jedno po drugim
         this._dbPromise = null;
@@ -202,10 +206,11 @@ class GeoService {
 
         const b = this.tileBounds(tx, ty, zoom);
         const bbox = `${b.south},${b.west},${b.north},${b.east}`;
-        // Relacje (multipolygony) potrzebne dla dużych jezior i lasów - ich krawędzie są w członkach relacji
-        const query = `[out:json][timeout:90];(` +
-            `way["highway"](${bbox});` +
-            `way["building"](${bbox});` +
+        // Zapytanie dzielone na 3 części (drogi / budynki / reszta: wody, lasy, użytki): mniejsze rzadziej kończą się przekroczeniem czasu
+        // i mogą iść równolegle do różnych serwerów. Relacje (multipolygony) potrzebne dla dużych jezior i lasów - ich krawędzie są w członkach relacji.
+        const wrap = (inner) => `[out:json][timeout:90];(` + inner + `);out geom;`;
+        const roads = wrap(`way["highway"](${bbox});`), buildings = wrap(`way["building"](${bbox});`);
+        const rest = wrap(
             `way["waterway"~"^(river|stream|canal|drain|ditch)$"](${bbox});` +
             `way["natural"="water"](${bbox});` +
             `way["landuse"="reservoir"](${bbox});` +
@@ -221,10 +226,10 @@ class GeoService {
             `way["natural"~"^(scrub|heath|grassland|wetland|bare_rock|scree|sand|beach)$"](${bbox});` +
             `relation["man_made"="spoil_heap"](${bbox});` +
             `relation["landuse"~"^(landfill|quarry|farmland|meadow|residential|industrial)$"](${bbox});` +
-            `relation["natural"~"^(scrub|heath|grassland|wetland|bare_rock|sand)$"](${bbox});` +
-            `);out geom;`;
+            `relation["natural"~"^(scrub|heath|grassland|wetland|bare_rock|sand)$"](${bbox});`
+        );
 
-        const elements = await this._overpassQueued(query);
+        const elements = await this._overpassQueued(() => this._overpassParts([roads, buildings, rest]));
         this.cachePut(cacheKey, { t: Date.now(), elements });
         this.stats.osmNet++;
         console.log(`[GeoService] OSM ${zoom}/${tx}/${ty}: z SIECI`);
@@ -279,7 +284,7 @@ class GeoService {
     }
 
     _overpassQueued(query) {
-        const run = this._overpassChain.then(() => this._overpassTry(query));
+        const run = this._overpassChain.then(() => typeof query === 'function' ? query() : this._overpassTry(query));
         const pause = () => new Promise(r => setTimeout(r, 600));
         this._overpassChain = run.then(pause, pause);
         return run;
@@ -320,22 +325,54 @@ class GeoService {
         });
     }
 
-    async _overpassTry(query) {
+    // Serwery w kolejności prób: zdrowe najpierw (od najszybszego; bez historii - losowo, żeby obciążenie się rozkładało), a te, które niedawno zawiodły
+    // i odpoczywają (przerwa rośnie: 30 s, 60 s, ... do 10 min), na końcu - ostatnia deska ratunku
+    _orderedHosts() {
+        const now = Date.now(), ok = [], rest = [];
+        for (const h of this.OVERPASS_HOSTS) { const st = this._health[h]; ((st && st.until > now) ? rest : ok).push(h); }
+        const score = (h) => (this._health[h] && this._health[h].ewma) || 1500 + Math.random() * 500;
+        ok.sort((a, b) => score(a) - score(b));
+        rest.sort((a, b) => this._health[a].until - this._health[b].until);
+        return { healthy: ok, order: ok.concat(rest) };
+    }
+    _hostHealth(host, ok, ms) {
+        const st = (this._health[host] = this._health[host] || { fails: 0, until: 0, ewma: 0 });
+        if (ok) { st.fails = 0; st.until = 0; st.ewma = st.ewma ? st.ewma * 0.6 + ms * 0.4 : ms; }
+        else { st.fails++; st.until = Date.now() + Math.min(600000, 30000 * Math.pow(2, st.fails - 1)); }
+    }
+
+    // Jedno zapytanie: próbuje serwerów po kolei od pozycji `start` w kolejności zdrowia (kolejne części zapytania zaczynają od różnych serwerów)
+    async _overpassTry(query, start, fixedOrder) {
         let lastErr = null;
-        for (const host of this.OVERPASS_HOSTS) {
+        const order = fixedOrder || this._orderedHosts().order, n = order.length, off = n ? (start || 0) % n : 0;
+        for (let k = 0; k < n; k++) {
+            const host = order[(off + k) % n];
             const t0 = performance.now();
             try {
                 const r = await this._overpassOne(host, query, 100000);
-                this._hostNote(host, true, performance.now() - t0);
+                this._hostNote(host, true, performance.now() - t0); this._hostHealth(host, true, performance.now() - t0);
                 return r.elements;
             } catch (e) {
                 lastErr = e;
                 const why = this._overpassReason(e);
-                this._hostNote(host, false, 0, why);
+                this._hostNote(host, false, 0, why); this._hostHealth(host, false, 0);
                 console.warn('[GeoService] Overpass', host, why);
             }
         }
         throw lastErr || new Error('Overpass niedostępny');
+    }
+
+    // Kilka części jednego zapytania: równolegle do różnych zdrowych serwerów (tyle naraz, ile jest zdrowych, najwyżej 3), a gdy zdrowy jest tylko jeden - po kolei,
+    // żeby go nie przeciążać. Część, która padnie na jednym serwerze, idzie na następny; wynik to suma elementów bez powtórzeń.
+    async _overpassParts(queries) {
+        const { healthy, order } = this._orderedHosts(), par = Math.max(1, Math.min(3, healthy.length, queries.length));
+        const out = new Array(queries.length);
+        let next = 0;
+        const worker = async () => { while (next < queries.length) { const i = next++; out[i] = await this._overpassTry(queries[i], i, order); } };
+        await Promise.all(Array.from({ length: par }, worker));
+        const seen = new Set(), all = [];
+        for (const els of out) for (const el of els) { const k = el.type + el.id; if (!seen.has(k)) { seen.add(k); all.push(el); } }
+        return all;
     }
 
     // Test serwerów: malutkie zapytanie do każdego kandydata (równolegle). Zwraca [{ host, ok, ms, ageH, reason }]
