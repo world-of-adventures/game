@@ -270,10 +270,10 @@ class GeoService {
             return g.natural === 'water' || LAND.has(g.landuse); };
         const jobs = []; for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) jobs.push([tx * 4 + dx, ty * 4 + dy]);
         const cache = { get: k => this.cacheGet(k), put: (k, v) => this.cachePut(k, v) };
-        const out = []; let missing = false, i = 0;
-        const worker = async () => { while (i < jobs.length && !missing) { const [x, y] = jobs[i++]; const els = await this.woat.tile(x, y, cache); if (!els) { missing = true; return; } for (const e of els) if (e.id.indexOf('_g') < 0 && keep(e)) out.push(e); } };
-        await Promise.all([worker(), worker(), worker(), worker()]);
-        if (missing) return null;
+        const all = await this.woat.tiles(jobs, cache);       // 16 kafelków: sąsiedzi z jednego wiersza idą jednym żądaniem
+        if (all.some(x => x === null)) return null;
+        const out = [];
+        for (const els of all) for (const e of els) if (e.id.indexOf('_g') < 0 && keep(e)) out.push(e);
         this.cachePut(ck, { t: Date.now(), elements: out });
         return out;
     }

@@ -14,7 +14,7 @@ class WoatClient {
         this.base = base || WOAT_BASE;
         this.dirs = new Map();                       // nazwa regionu -> Promise<{ map, full } | null>
         this.health = { fails: 0, until: 0 };        // po awarii sieci chwilę nie próbujemy (od razu Overpass), żeby gracz nie czekał podwójnie
-        this.stats = { net: 0, cache: 0, empty: 0, noRegion: 0, fail: 0, bytes: 0, ms: 0 };
+        this.stats = { req: 0, net: 0, cache: 0, empty: 0, noRegion: 0, fail: 0, bytes: 0, ms: 0 };
         let off = false;
         try { off = /[?&]nowoat=1/.test(location.search) || localStorage.getItem('woat_off') === '1'; } catch (e) { }
         this.off = off;                              // wyłącznik do testów: adres gry z ?nowoat=1 (albo localStorage woat_off=1) = tylko Overpass
@@ -35,7 +35,7 @@ class WoatClient {
         let p = this.dirs.get(name);
         if (!p) {
             p = (async () => {
-                const res = await this._fetch(this.base + name, 'bytes=0-' + (WOAT.DIR_PREFETCH - 1));
+                const res = await this._fetch(this.base + name, 'bytes=0-' + (WOAT.DIR_PREFETCH - 1)); this.stats.req++;
                 if (res.status === 404 || res.status === 403) return null;
                 if (!(res.status === 200 || res.status === 206)) throw new Error('WOAT HTTP ' + res.status);
                 const buf = new Uint8Array(await res.arrayBuffer());
@@ -53,36 +53,65 @@ class WoatClient {
         return new Uint8Array(ab);
     }
 
-    async tile(tx, ty, cache) {
+    async tile(tx, ty, cache) { return (await this.tiles([[tx, ty]], cache))[0]; }
+
+    // Kilka kafelków naraz. Kafelki w pliku leżą po kolei (wiersz po wierszu), więc sąsiedzi z jednego wiersza to jeden zakres bajtów:
+    // zakresy leżące blisko siebie (do GAP bajtów przerwy) łączymy w jedno żądanie. Minimapa (16 kafelków) potrzebuje wtedy kilku żądań zamiast 16.
+    // Wynik: tablica w tej samej kolejności: elementy (także pusta tablica) albo null (chmura nie ma regionu).
+    async tiles(coords, cache) {
         if (!this.available) throw new Error('WOAT wyłączony lub odpoczywa');
-        const key = `woat1:${tx}/${ty}`;
-        const t0 = performance.now();
+        const GAP = 24 * 1024, t0 = performance.now(), res = new Array(coords.length).fill(undefined);
         try {
-            let gz = null, empty = false;
-            const c = cache ? await cache.get(key) : null;
-            if (c && Date.now() - c.t < 30 * 24 * 3600 * 1000) { this.stats.cache++; if (c.empty) empty = true; else gz = c.gz; }
-            if (!empty && !gz) {
-                const dir = await this._regionDir(WOAT.regionName(tx, ty));
-                if (dir === null) { this.stats.noRegion++; return null; }
+            const gzs = new Array(coords.length).fill(null);
+            // 1) pamięć podręczna telefonu
+            await Promise.all(coords.map(async ([tx, ty], i) => {
+                const c = cache ? await cache.get(`woat1:${tx}/${ty}`) : null;
+                if (c && Date.now() - c.t < 30 * 24 * 3600 * 1000) { this.stats.cache++; if (c.empty) res[i] = []; else gzs[i] = c.gz; }
+            }));
+            // 2) katalogi regionów i zakresy bajtów brakujących kafelków
+            const need = coords.map((c, i) => i).filter(i => res[i] === undefined && !gzs[i]);
+            const names = [...new Set(need.map(i => WOAT.regionName(coords[i][0], coords[i][1])))];
+            const dirs = new Map(await Promise.all(names.map(async n => [n, await this._regionDir(n)])));
+            const byRegion = new Map();
+            for (const i of need) {
+                const [tx, ty] = coords[i], name = WOAT.regionName(tx, ty), dir = dirs.get(name);
+                if (dir === null) { this.stats.noRegion++; res[i] = null; continue; }
                 const e = dir.map.get(WOAT.regionIndex(tx, ty));
-                if (!e) { empty = true; this.stats.empty++; if (cache) cache.put(key, { t: Date.now(), empty: true }); }
-                else {
-                    if (dir.full) gz = dir.full.slice(e.offset, e.offset + e.length);
-                    else {
-                        const res = await this._fetch(this.base + WOAT.regionName(tx, ty), `bytes=${e.offset}-${e.offset + e.length - 1}`);
-                        if (res.status === 206) gz = new Uint8Array(await res.arrayBuffer());
-                        else if (res.status === 200) { const all = new Uint8Array(await res.arrayBuffer()); gz = all.slice(e.offset, e.offset + e.length); }
-                        else throw new Error('WOAT HTTP ' + res.status);
-                    }
-                    this.stats.net++; this.stats.bytes += gz.length;
-                    if (cache) cache.put(key, { t: Date.now(), gz });
-                }
+                if (!e) { this.stats.empty++; res[i] = []; if (cache) cache.put(`woat1:${tx}/${ty}`, { t: Date.now(), empty: true }); continue; }
+                if (!byRegion.has(name)) byRegion.set(name, []);
+                byRegion.get(name).push({ i, offset: e.offset, end: e.offset + e.length });
             }
+            // 3) pobranie (połączone zakresy)
+            const jobs = [];
+            for (const [name, list] of byRegion) {
+                list.sort((a, b) => a.offset - b.offset);
+                let grp = null;
+                for (const it of list) { if (grp && it.offset - grp.end <= GAP) { grp.items.push(it); grp.end = it.end; } else { grp = { name, start: it.offset, end: it.end, items: [it] }; jobs.push(grp); } }
+            }
+            await Promise.all(jobs.map(async g => {
+                const dir = dirs.get(g.name); let buf, base = g.start;
+                if (dir.full) { buf = dir.full; base = 0; }
+                else {
+                    const r = await this._fetch(this.base + g.name, `bytes=${g.start}-${g.end - 1}`);
+                    this.stats.req++;
+                    if (r.status === 206) buf = new Uint8Array(await r.arrayBuffer());
+                    else if (r.status === 200) { buf = new Uint8Array(await r.arrayBuffer()); base = 0; }
+                    else throw new Error('WOAT HTTP ' + r.status);
+                }
+                for (const it of g.items) {
+                    gzs[it.i] = buf.slice(it.offset - base, it.end - base);
+                    this.stats.net++; this.stats.bytes += it.end - it.offset;
+                    if (cache) cache.put(`woat1:${coords[it.i][0]}/${coords[it.i][1]}`, { t: Date.now(), gz: gzs[it.i] });
+                }
+            }));
+            // 4) rozpakowanie i zamiana na elementy
+            await Promise.all(coords.map(async ([tx, ty], i) => {
+                if (res[i] !== undefined) return;
+                res[i] = WOAT.toElements(WOAT.decodeTile(await this._gunzip(gzs[i])), tx, ty);
+            }));
             this.health.fails = 0;
-            if (empty) return [];
-            const els = WOAT.toElements(WOAT.decodeTile(await this._gunzip(gz)), tx, ty);
             this.stats.ms += performance.now() - t0;
-            return els;
+            return res;
         } catch (e) {
             this.stats.fail++;
             this.health.fails++;
@@ -93,6 +122,6 @@ class WoatClient {
 
     report() {
         const s = this.stats;
-        return `WOAT (chmura): z sieci ${s.net}, z cache ${s.cache}, puste ${s.empty}, brak regionu ${s.noRegion}, błędy ${s.fail}, pobrano ${(s.bytes / 1024).toFixed(0)} KB${this.off ? ' [WYŁĄCZONY]' : ''}`;
+        return `WOAT (chmura): żądań ${s.req}, kafelków z sieci ${s.net}, z cache ${s.cache}, puste ${s.empty}, brak regionu ${s.noRegion}, błędy ${s.fail}, pobrano ${(s.bytes / 1024).toFixed(0)} KB${this.off ? ' [WYŁĄCZONY]' : ''}`;
     }
 }
