@@ -261,6 +261,11 @@ class GeoService {
     // null = chmura nie ma któregoś regionu (wtedy Overpass), wyjątek = awaria sieci.
     async _overviewFromWoat(tx, ty, zoom) {
         if (zoom !== 12 || !this.woat || !this.woat.available) return null;
+        const cache0 = { get: k => this.cacheGet(k), put: (k, v) => this.cachePut(k, v) };
+        // najpierw gotowy, uproszczony kafelek przeglądowy (1 mały blob); 'stary' = region w starym układzie: składamy z 16 kafelków poniżej
+        const ov = await this.woat.overview(tx, ty, cache0);
+        if (ov === null) return null;
+        if (ov !== 'stary') return ov;
         const ck = `ovw2:${zoom}/${tx}/${ty}`, cached = await this.cacheGet(ck);
         if (cached && cached.elements && Date.now() - cached.t < 14 * 24 * 3600 * 1000) return cached.elements;
         const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']), LAND = new Set(['forest', 'residential', 'industrial', 'farmland']);

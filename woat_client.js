@@ -53,35 +53,55 @@ class WoatClient {
         return new Uint8Array(ab);
     }
 
-    async tile(tx, ty, cache) { return (await this.tiles([[tx, ty]], cache))[0]; }
+    // Pojedynczy kafelek / kafelek przeglądowy: żądania z tej samej chwili (kilkanaście ms) łączymy w jedną paczkę, żeby na starcie poszło jak najmniej żądań
+    tile(tx, ty, cache) { return this._batch('tiles', [tx, ty], cache); }
+    overview(x, y, cache) { return this._batch('overviews', [x, y], cache); }
+    _batch(kind, c, cache) {
+        this._pend = this._pend || { tiles: [], overviews: [] }; this._pendT = this._pendT || {};
+        return new Promise((resolve, reject) => {
+            this._pend[kind].push({ c, cache, resolve, reject });
+            if (!this._pendT[kind]) this._pendT[kind] = setTimeout(() => {
+                const list = this._pend[kind]; this._pend[kind] = []; this._pendT[kind] = 0;
+                this[kind](list.map(x => x.c), list[0].cache).then(r => list.forEach((x, i) => x.resolve(r[i])), e => list.forEach(x => x.reject(e)));
+            }, 15);
+        });
+    }
 
-    // Kilka kafelków naraz. Kafelki w pliku leżą po kolei (wiersz po wierszu), więc sąsiedzi z jednego wiersza to jeden zakres bajtów:
-    // zakresy leżące blisko siebie (do GAP bajtów przerwy) łączymy w jedno żądanie. Minimapa (16 kafelków) potrzebuje wtedy kilku żądań zamiast 16.
-    // Wynik: tablica w tej samej kolejności: elementy (także pusta tablica) albo null (chmura nie ma regionu).
+    // Kafelki z14: tablica elementów (też pusta) albo null (chmura nie ma regionu)
     async tiles(coords, cache) {
+        const blobs = await this._blobs(coords.map(([tx, ty]) => ({ name: WOAT.regionName(tx, ty), idx: WOAT.regionIndex(tx, ty), key: `woat1:${tx}/${ty}` })), cache);
+        return Promise.all(blobs.map(async (b, i) => b === null ? null : (b === 'empty' ? [] : WOAT.toElements(WOAT.decodeTile(await this._gunzip(b)), coords[i][0], coords[i][1]))));
+    }
+
+    // Kafelki przeglądowe z12 (minimapa): gotowe, małe, jeden na blok. 'stary' = plik regionu w starym układzie (bez nich): wtedy gra składa minimapę z kafelków z14.
+    async overviews(coords, cache) {
+        const blobs = await this._blobs(coords.map(([x, y]) => ({ name: WOAT.regionName(x * 4, y * 4), idx: WOAT.ovwIndex(x, y), key: `woat2:${x}/${y}`, ovw: true })), cache);
+        return Promise.all(blobs.map(async (b, i) => b === null ? null : b === 'old' ? 'stary' : (b === 'empty' ? [] : WOAT.toElements(WOAT.decodeTile(await this._gunzip(b)), coords[i][0], coords[i][1], 12))));
+    }
+
+    // Wspólne pobieranie: items [{name, idx, key, ovw}] -> dla każdego: Uint8Array (gzip) | 'empty' | null (brak regionu) | 'old' (region w starym układzie, tylko dla ovw).
+    // Zakresy bajtów leżące blisko siebie (do GAP bajtów przerwy) idą jednym żądaniem.
+    async _blobs(items, cache) {
         if (!this.available) throw new Error('WOAT wyłączony lub odpoczywa');
-        const GAP = 24 * 1024, t0 = performance.now(), res = new Array(coords.length).fill(undefined);
+        const GAP = 32 * 1024, t0 = performance.now(), res = new Array(items.length).fill(undefined);
         try {
-            const gzs = new Array(coords.length).fill(null);
-            // 1) pamięć podręczna telefonu
-            await Promise.all(coords.map(async ([tx, ty], i) => {
-                const c = cache ? await cache.get(`woat1:${tx}/${ty}`) : null;
-                if (c && Date.now() - c.t < 30 * 24 * 3600 * 1000) { this.stats.cache++; if (c.empty) res[i] = []; else gzs[i] = c.gz; }
+            await Promise.all(items.map(async (it, i) => {
+                const c = cache ? await cache.get(it.key) : null;
+                if (c && Date.now() - c.t < 30 * 24 * 3600 * 1000) { this.stats.cache++; res[i] = c.empty ? 'empty' : c.gz; }
             }));
-            // 2) katalogi regionów i zakresy bajtów brakujących kafelków
-            const need = coords.map((c, i) => i).filter(i => res[i] === undefined && !gzs[i]);
-            const names = [...new Set(need.map(i => WOAT.regionName(coords[i][0], coords[i][1])))];
+            const need = items.map((c, i) => i).filter(i => res[i] === undefined);
+            const names = [...new Set(need.map(i => items[i].name))];
             const dirs = new Map(await Promise.all(names.map(async n => [n, await this._regionDir(n)])));
             const byRegion = new Map();
             for (const i of need) {
-                const [tx, ty] = coords[i], name = WOAT.regionName(tx, ty), dir = dirs.get(name);
+                const it = items[i], dir = dirs.get(it.name);
                 if (dir === null) { this.stats.noRegion++; res[i] = null; continue; }
-                const e = dir.map.get(WOAT.regionIndex(tx, ty));
-                if (!e) { this.stats.empty++; res[i] = []; if (cache) cache.put(`woat1:${tx}/${ty}`, { t: Date.now(), empty: true }); continue; }
-                if (!byRegion.has(name)) byRegion.set(name, []);
-                byRegion.get(name).push({ i, offset: e.offset, end: e.offset + e.length });
+                if (it.ovw && !(dir.map.ver >= 2)) { res[i] = 'old'; continue; }
+                const e = dir.map.get(it.idx);
+                if (!e) { this.stats.empty++; res[i] = 'empty'; if (cache) cache.put(it.key, { t: Date.now(), empty: true }); continue; }
+                if (!byRegion.has(it.name)) byRegion.set(it.name, []);
+                byRegion.get(it.name).push({ i, offset: e.offset, end: e.offset + e.length });
             }
-            // 3) pobranie (połączone zakresy)
             const jobs = [];
             for (const [name, list] of byRegion) {
                 list.sort((a, b) => a.offset - b.offset);
@@ -99,15 +119,10 @@ class WoatClient {
                     else throw new Error('WOAT HTTP ' + r.status);
                 }
                 for (const it of g.items) {
-                    gzs[it.i] = buf.slice(it.offset - base, it.end - base);
+                    res[it.i] = buf.slice(it.offset - base, it.end - base);
                     this.stats.net++; this.stats.bytes += it.end - it.offset;
-                    if (cache) cache.put(`woat1:${coords[it.i][0]}/${coords[it.i][1]}`, { t: Date.now(), gz: gzs[it.i] });
+                    if (cache) cache.put(items[it.i].key, { t: Date.now(), gz: res[it.i] });
                 }
-            }));
-            // 4) rozpakowanie i zamiana na elementy
-            await Promise.all(coords.map(async ([tx, ty], i) => {
-                if (res[i] !== undefined) return;
-                res[i] = WOAT.toElements(WOAT.decodeTile(await this._gunzip(gzs[i])), tx, ty);
             }));
             this.health.fails = 0;
             this.stats.ms += performance.now() - t0;

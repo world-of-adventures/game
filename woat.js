@@ -193,9 +193,11 @@
     }
 
     // Kafelek -> elementy w formacie Overpass (out geom), które rozumie OsmParser w grze: parser zostaje bez zmian
-    function toElements(t, tx, ty) {
-        const els = [], ll = (x, y) => ({ lat: yToLat(ty + y / EXT), lon: xToLon(tx + x / EXT) });
-        const idp = 'w' + tx + '_' + ty + '_';
+    // zoom (opcjonalnie): kafelek "przeglądowy" (minimapa) jest kafelkiem z=12 w tym samym układzie 0..4095
+    function toElements(t, tx, ty, zoom) {
+        const NZ = Math.pow(2, zoom || Z);
+        const els = [], ll = (x, y) => ({ lat: 180 / Math.PI * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * (ty + y / EXT) / NZ)), lon: (tx + x / EXT) / NZ * 360 - 180 });
+        const idp = (zoom && zoom !== Z ? 'o' + zoom + '_' : 'w') + tx + '_' + ty + '_';
         let n = 0;
         for (const b of t.buildings) {
             const c = buildingCorners(b, ty), geo = [];
@@ -237,26 +239,40 @@
     // ---------- plik regionu (z=8) ----------
     // Nagłówek: 'WOAR' u8 wersja, 3 x 0, u32 liczba kafelków; katalog: n x (u16 numer kafelka w regionie, u32 offset, u32 długość); potem gzipowane kafelki.
     const DIR_ENTRY = 10, HEAD = 12;
-    const regionIndex = (tx, ty) => (ty & 63) * 64 + (tx & 63);
-    function packRegion(entries) {   // entries: [{ idx, blob }]
-        entries = entries.slice().sort((a, b) => a.idx - b.idx);
-        const w = new Writer(HEAD + entries.length * DIR_ENTRY + 1024);
-        w.u8(0x57); w.u8(0x4F); w.u8(0x41); w.u8(0x52); w.u8(1); w.u8(0); w.u8(0); w.u8(0); w.u32(entries.length);
-        let off = HEAD + entries.length * DIR_ENTRY;
-        for (const e of entries) { w.u16(e.idx); w.u32(off); w.u32(e.blob.length); off += e.blob.length; }
-        for (const e of entries) w.bytes(e.blob);
+    // Układ v2: numery 0..4095 = kafelki z14, 4096..4351 = uproszczone kafelki przeglądowe z12 (minimapa), po jednym na blok 4x4 kafelków (16x16 bloków w regionie).
+    // Katalog jest zawsze posortowany po numerze, ale same dane leżą w kolejności "przestrzennej" (blok 4x4 w jednym kawałku, bloki po krzywej Mortona,
+    // przeglądowe osobno na początku), więc okolica gracza to 1-3 zakresy bajtów zamiast kilkunastu.
+    const OVW = 4096;
+    const ovwIndex = (x12, y12) => OVW + (y12 & 15) * 16 + (x12 & 15);
+    const morton = (x, y) => { let r = 0; for (let i = 0; i < 4; i++) r |= ((x >> i) & 1) << (2 * i) | ((y >> i) & 1) << (2 * i + 1); return r; };
+    function layoutOrder(idx) {
+        if (idx >= OVW) { const k = idx - OVW; return morton(k & 15, k >> 4); }
+        const lx = idx & 63, ly = idx >> 6;
+        return 1000 + morton(lx >> 2, ly >> 2) * 16 + (ly & 3) * 4 + (lx & 3);
+    }
+    function packRegion(entries, ver) {   // entries: [{ idx, blob }]; ver 2 = układ przestrzenny
+        const dirList = entries.slice().sort((a, b) => a.idx - b.idx);
+        const w = new Writer(HEAD + dirList.length * DIR_ENTRY + 1024);
+        const off = new Map(); let o = HEAD + dirList.length * DIR_ENTRY;
+        const dataList = ver >= 2 ? dirList.slice().sort((a, b) => layoutOrder(a.idx) - layoutOrder(b.idx)) : dirList;
+        for (const e of dataList) { off.set(e.idx, o); o += e.blob.length; }
+        w.u8(0x57); w.u8(0x4F); w.u8(0x41); w.u8(0x52); w.u8(ver || 1); w.u8(0); w.u8(0); w.u8(0); w.u32(dirList.length);
+        for (const e of dirList) { w.u16(e.idx); w.u32(off.get(e.idx)); w.u32(e.blob.length); }
+        for (const e of dataList) w.bytes(e.blob);
         return w.out();
     }
-    // ile bajtów początku pliku trzeba pobrać, żeby mieć cały katalog (najwięcej 4096 kafelków)
-    const DIR_PREFETCH = HEAD + 4096 * DIR_ENTRY;
+    // ile bajtów początku pliku trzeba pobrać, żeby mieć cały katalog (najwięcej 4096 kafelków + 256 przeglądowych)
+    const DIR_PREFETCH = HEAD + (4096 + 256) * DIR_ENTRY;
     function readRegionDir(u8) {
         if (u8[0] !== 0x57 || u8[1] !== 0x4F || u8[2] !== 0x41 || u8[3] !== 0x52) throw new Error('WOAT: to nie plik regionu');
         const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), n = dv.getUint32(8, true), map = new Map();
         for (let i = 0; i < n; i++) { const o = HEAD + i * DIR_ENTRY; map.set(dv.getUint16(o, true), { offset: dv.getUint32(o + 2, true), length: dv.getUint32(o + 6, true) }); }
+        map.ver = u8[4];
         return map;
     }
+    const regionIndex = (tx, ty) => (ty & 63) * 64 + (tx & 63);
     const regionName = (tx, ty) => (tx >> 6) + '_' + (ty >> 6) + '.woar';
 
-    const API = { Z, N, EXT, MARGIN, HIGHWAY, HIGHWAY_ALIAS, WATERWAY, BIOMES, BIOME_TAG, KIND_TAG, ROOF, ASPECT, lonToX, latToY, xToLon, yToLat, metersPerUnit, Writer, Reader, getPts, setHalf, RASTER, GR, CELLU, encodeRaster, decodeRaster, rasterRects, putBuilding, encodeBuildings, putRoad, putArea, assembleTile, encodeTile, decodeTile, buildingCorners, toElements, packRegion, readRegionDir, regionIndex, regionName, DIR_PREFETCH };
+    const API = { Z, N, EXT, MARGIN, HIGHWAY, HIGHWAY_ALIAS, WATERWAY, BIOMES, BIOME_TAG, KIND_TAG, ROOF, ASPECT, lonToX, latToY, xToLon, yToLat, metersPerUnit, Writer, Reader, getPts, setHalf, RASTER, GR, CELLU, encodeRaster, decodeRaster, rasterRects, putBuilding, encodeBuildings, putRoad, putArea, assembleTile, encodeTile, decodeTile, buildingCorners, toElements, packRegion, readRegionDir, regionIndex, regionName, DIR_PREFETCH, OVW, ovwIndex, layoutOrder };
     if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.WOAT = API;
 })(typeof self !== 'undefined' ? self : this);
