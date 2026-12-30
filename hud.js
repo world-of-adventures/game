@@ -101,6 +101,7 @@ const Hud = {
             '<button class="hp-btn hp-log" style="display:none">Kopiuj logi</button>' +
             '<button class="hp-btn hp-ovt">Test serwerów map</button><div class="hp-box hp-ovr" style="display:none;font-size:12px;line-height:1.5;white-space:pre-wrap"></div>' +
             '<div class="hp-sec">Informacje o grze</div><div class="hp-box hp-info"></div>' +
+            '<div style="font-size:11px;opacity:.7;margin:6px 2px">Dane map: © autorzy OpenStreetMap (licencja ODbL).</div>' +
             '<button class="hp-btn hp-full">Pełny ekran</button>' +
             '<button class="hp-btn hp-menu">Powrót do menu</button></div>';
         document.body.appendChild(p);

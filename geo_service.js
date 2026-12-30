@@ -23,6 +23,8 @@ class GeoService {
         this.hostStats = {};      // host -> { ok, fail, ms, last } (dziennik)
         this._overpassChain = Promise.resolve(); // zapytania do Overpass idą jedno po drugim
         this._dbPromise = null;
+        // Mapa najpierw z chmury (kafelki WOAT na Cloudflare R2). Overpass tylko awaryjnie: gdy chmura nie ma regionu albo nie odpowiada.
+        this.woat = (typeof WoatClient !== 'undefined') ? new WoatClient() : null;
 
         // Statystyki skąd przyszły dane (pokazywane w debugu): cache = IndexedDB, net = sieć
         this.stats = { terrainCache: 0, terrainNet: 0, osmCache: 0, osmNet: 0, db: '?' };
@@ -196,6 +198,13 @@ class GeoService {
 
     // ---------- OSM (Overpass) dla całego kafelka ----------
     async fetchOsmForTile(tx, ty, zoom = 14) {
+        // 1) chmura Cloudflare (szybka, bez limitów Overpass); null = region nieobsłużony, wyjątek = awaria: wtedy stara ścieżka poniżej
+        if (this.woat && zoom === 14 && this.woat.available) {
+            try {
+                const els = await this.woat.tile(tx, ty, { get: k => this.cacheGet(k), put: (k, v) => this.cachePut(k, v) });
+                if (els) { this.stats.osmWoat = (this.stats.osmWoat || 0) + 1; return els; }
+            } catch (e) { console.warn('[GeoService] WOAT', tx, ty, e && e.message || e); }
+        }
         const cacheKey = `osm3:${zoom}/${tx}/${ty}`;   // osm3 = zapytanie z użytkami (stary cache pominięty)
         const cached = await this.cacheGet(cacheKey);
         if (cached && cached.elements && Date.now() - cached.t < 7 * 24 * 3600 * 1000) {
@@ -248,7 +257,29 @@ class GeoService {
     }
 
     // ---------- Uproszczony OSM dla mapy (duży kafelek, tylko woda, lasy, osiedla i główne drogi) ----------
+    // Mapa z chmury: kafelek z12 to 4x4 kafelków z14. Bierzemy z nich tylko to, co rysuje minimapa (główne drogi, rzeki, woda, lasy, zabudowa, przemysł, pola).
+    // null = chmura nie ma któregoś regionu (wtedy Overpass), wyjątek = awaria sieci.
+    async _overviewFromWoat(tx, ty, zoom) {
+        if (zoom !== 12 || !this.woat || !this.woat.available) return null;
+        const ck = `ovw2:${zoom}/${tx}/${ty}`, cached = await this.cacheGet(ck);
+        if (cached && cached.elements && Date.now() - cached.t < 14 * 24 * 3600 * 1000) return cached.elements;
+        const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']), LAND = new Set(['forest', 'residential', 'industrial', 'farmland']);
+        const keep = (e) => { const g = e.tags || {};
+            if (g.highway) return ROADS.has(g.highway);
+            if (g.waterway) return g.waterway === 'river' || g.waterway === 'canal';
+            return g.natural === 'water' || LAND.has(g.landuse); };
+        const jobs = []; for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) jobs.push([tx * 4 + dx, ty * 4 + dy]);
+        const cache = { get: k => this.cacheGet(k), put: (k, v) => this.cachePut(k, v) };
+        const out = []; let missing = false, i = 0;
+        const worker = async () => { while (i < jobs.length && !missing) { const [x, y] = jobs[i++]; const els = await this.woat.tile(x, y, cache); if (!els) { missing = true; return; } for (const e of els) if (e.id.indexOf('_g') < 0 && keep(e)) out.push(e); } };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        if (missing) return null;
+        this.cachePut(ck, { t: Date.now(), elements: out });
+        return out;
+    }
+
     async fetchOverviewForTile(tx, ty, zoom = 12) {
+        try { const w = await this._overviewFromWoat(tx, ty, zoom); if (w) return w; } catch (e) { console.warn('[GeoService] WOAT minimapa', tx, ty, e && e.message || e); }
         const cacheKey = `ovw1:${zoom}/${tx}/${ty}`;
         const cached = await this.cacheGet(cacheKey);
         if (cached && cached.elements && Date.now() - cached.t < 14 * 24 * 3600 * 1000) return cached.elements;

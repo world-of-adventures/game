@@ -7,7 +7,7 @@
 //  Ładowany jako PIERWSZY skrypt, żeby złapać też start gry.
 // =====================================================================
 const DebugLog = {
-    build: 'woa-v69',            // numer wersji gry (taki sam jak cache w sw.js): w dzienniku widać, którą wersję naprawdę załadowano
+    build: 'woa-v70',            // numer wersji gry (taki sam jak cache w sw.js): w dzienniku widać, którą wersję naprawdę załadowano
     max: 600,
     _buf: [], _t0: (typeof performance !== 'undefined' ? performance.now() : 0),
 
@@ -48,6 +48,7 @@ const DebugLog = {
         const head = 'World of Adventures - dziennik (' + new Date().toISOString() + ', wpisów: ' + this._buf.length + ')\n';
         let hosts = '';
         try { if (typeof geoService !== 'undefined' && geoService.hostReport) hosts = '\n--- serwery map (Overpass), ta sesja ---\n' + geoService.hostReport().join('\n'); } catch (e) { }
+        try { if (typeof geoService !== 'undefined' && geoService.woat) hosts = '\n--- ' + geoService.woat.report() + ' ---' + hosts; } catch (e) { }
         return head + this._buf.join('\n') + hosts;
     },
     async copy() {
