@@ -104,11 +104,12 @@ const Ground = {
             for (let x = 0; x < N; x++) {
                 const u = x / N, v = y / N;
 
-                // R - trawa: plamy kęp + drobny szum + pionowe smugi jak źdźbła
+                // R - trawa: plamy kęp + drobny szum. Dawne pionowe smugi (48x6 komórek) usunięte: tekstura jest próbkowana w dwóch
+                // obróconych układach, więc smugi składały się w kratę i migotały przy obrocie kamery. Teraz szum jest izotropowy.
                 this._voronoi(u, v, 12, S + 1, vo);
                 const tuft = 1 - clamp(vo[0] * 1.35);
-                const blades = this._vnoise(u, v, 48, 6, S + 3);
-                const grass = 0.45 * this._fbm(u, v, 6, 4, S + 2) + 0.3 * tuft + 0.25 * blades;
+                const fine = this._vnoise(u, v, 24, 24, S + 3);
+                const grass = 0.5 * this._fbm(u, v, 6, 4, S + 2) + 0.3 * tuft + 0.2 * fine;
 
                 // G - ziemia / żwir: ziarno + jasne kamyczki
                 this._voronoi(u, v, 22, S + 11, vo);

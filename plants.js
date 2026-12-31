@@ -496,6 +496,7 @@ const Plants = {
         inst.instanceCount = count;
         inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(chunkSize / 2, 0, chunkSize / 2), chunkSize);
         const mesh = new THREE.Mesh(inst, this.grassMaterial);
+        mesh.frustumCulled = false;      // kula otaczająca ma środek na y=0, a teren leży wyżej: przy niższym kącie kamery chunk znikał. Zasięg i tak ogranicza `visible` (poniżej).
         mesh.userData.cx = group.position.x + chunkSize / 2;     // środek chunka w świecie (do odległości rysowania)
         mesh.userData.cz = group.position.z + chunkSize / 2;
         mesh.userData.range2 = Math.pow(this.config.grassFadeEnd + 12, 2);
@@ -527,6 +528,7 @@ const Plants = {
         inst.instanceCount = count;
         inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(chunkSize / 2, 0, chunkSize / 2), chunkSize);
         const mesh = new THREE.Mesh(inst, this.flowerMaterial);
+        mesh.frustumCulled = false;      // kula otaczająca ma środek na y=0, a teren leży wyżej: przy niższym kącie kamery chunk znikał. Zasięg i tak ogranicza `visible` (poniżej).
         mesh.userData.cx = group.position.x + chunkSize / 2;
         mesh.userData.cz = group.position.z + chunkSize / 2;
         mesh.userData.range2 = Math.pow(this.config.flowerFadeEnd + 12, 2);
