@@ -87,6 +87,17 @@ const InventoryCore = {
         return n - left;
     },
 
+    // Usuwa na stałe cały stos z pola siatki (from = numer pola) albo przedmiot z okienka ekwipunku (from = id okienka)
+    discard(state, items, from) {
+        if (Number.isInteger(from)) {
+            if (from < 0 || from >= state.grid.length || !state.grid[from]) return { ok: false, reason: 'bad' };
+            state.grid[from] = null;
+            return { ok: true };
+        }
+        if (typeof from === 'string' && has(state.equip, from) && state.equip[from]) { state.equip[from] = null; return { ok: true }; }
+        return { ok: false, reason: 'bad' };
+    },
+
     // Przenosi / łączy / zamienia pola siatki a -> b
     moveGrid(state, items, a, b) {
         const g = state.grid;

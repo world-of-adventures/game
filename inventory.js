@@ -113,7 +113,7 @@ const Inventory = {
             slots: ['handR'],
             stack: 1,
             weapon: { slot: 'handR', damage: 10, reach: 3.2 },
-            icon: '<svg viewBox="0 0 40 40"><path d="M7 34 L29 12" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M7 34 L29 12" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M27 8 L34 6 L32 13 L26 15 Z" fill="#9b978d" stroke="#3d3a36" stroke-width="2" stroke-linejoin="round"/><path d="M13 28 L17 32" stroke="#a9b45a" stroke-width="2.5" stroke-linecap="round"/></svg>',
+            icon: '<svg viewBox="0 0 40 40"><path d="M7 34 L29 12" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M7 34 L29 12" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M27 8 L34 6 L32 13 L26 15 Z" fill="#9b978d" stroke="#3d3a36" stroke-width="2" stroke-linejoin="round"/></svg>',
             held() { return Inventory._heldTool('spear'); }
         },
         axe: {
@@ -122,7 +122,7 @@ const Inventory = {
             slots: ['handR'],
             stack: 1,
             weapon: { slot: 'handR', damage: 8, reach: 2.4, tool: 'tree' },
-            icon: '<svg viewBox="0 0 40 40"><path d="M9 33 L28 9" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M9 33 L28 9" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M22 6 L33 10 L32 22 L26 20 L24 14 Z" fill="#8c887f" stroke="#3d3a36" stroke-width="2" stroke-linejoin="round"/><path d="M15 25 L20 28" stroke="#a9b45a" stroke-width="2.5" stroke-linecap="round"/></svg>',
+            icon: '<svg viewBox="0 0 40 40"><path d="M9 33 L28 9" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M9 33 L28 9" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M22 6 L33 10 L32 22 L26 20 L24 14 Z" fill="#8c887f" stroke="#3d3a36" stroke-width="2" stroke-linejoin="round"/></svg>',
             held() { return Inventory._heldTool('axe'); }
         },
         pickaxe: {
@@ -131,7 +131,7 @@ const Inventory = {
             slots: ['handR'],
             stack: 1,
             weapon: { slot: 'handR', damage: 6, reach: 2.4, tool: 'stone' },
-            icon: '<svg viewBox="0 0 40 40"><path d="M9 33 L26 14" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M9 33 L26 14" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M12 12 C18 6 30 8 35 16 L31 17 C27 12 20 11 16 14 Z" fill="#8c887f" stroke="#3d3a36" stroke-width="2" stroke-linejoin="round"/><path d="M15 26 L19 29" stroke="#a9b45a" stroke-width="2.5" stroke-linecap="round"/></svg>',
+            icon: '<svg viewBox="0 0 40 40"><path d="M9 33 L26 14" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M9 33 L26 14" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M12 12 C18 6 30 8 35 16 L31 17 C27 12 20 11 16 14 Z" fill="#8c887f" stroke="#3d3a36" stroke-width="2" stroke-linejoin="round"/></svg>',
             held() { return Inventory._heldTool('pickaxe'); }
         },
         bow: {
@@ -330,6 +330,7 @@ const Inventory = {
     close() {
         this.isOpen = false;
         this.sel = null;
+        const cf = this._dom.panel.querySelector('.inv-confirm'); if (cf) cf.remove();
         this._dom.panel.style.display = 'none';
         this._save();
     },
@@ -364,6 +365,38 @@ const Inventory = {
             else if (this._allowed(cell.id, s.slot)) { this._equipFromGrid(i, s.slot); this.sel = null; }   // wymiana
             else this._flash('grid', i);
         }
+        this._render();
+    },
+
+    // Kosz: wybrany przedmiot (z siatki lub z okienka) idzie do usunięcia po potwierdzeniu
+    _tapTrash() {
+        const s = this.sel;
+        if (!s) { this.toast('Stuknij przedmiot, a potem kosz, aby go usunąć'); return; }
+        this._askDiscard(s.type === 'grid' ? s.i : s.slot);
+    },
+
+    _askDiscard(from) {
+        const id = typeof from === 'number' ? (this.grid[from] && this.grid[from].id) : this.equip[from];
+        if (!id) return;
+        const n = typeof from === 'number' ? this.grid[from].count : 1;
+        const box = this._dom.panel.querySelector('.inv-box');
+        const old = box.querySelector('.inv-confirm'); if (old) old.remove();
+        const w = document.createElement('div');
+        w.className = 'inv-confirm';
+        w.innerHTML = '<div><b>Usunąć ' + this.items[id].name + (n > 1 ? ' (' + n + ' szt.)' : '') + '?</b><div class="d">Tego nie można cofnąć.</div>' +
+            '<button type="button" class="no">Anuluj</button><button type="button" class="del">Usuń</button></div>';
+        w.querySelector('.no').addEventListener('click', () => w.remove());
+        w.querySelector('.del').addEventListener('click', () => { w.remove(); this._discard(from); });
+        box.style.position = 'relative';
+        box.appendChild(w);
+    },
+
+    _discard(from) {
+        const r = InventoryCore.discard(this, this.items, from);
+        if (!r.ok) return;
+        this.sel = null;
+        this._changed();
+        this._sendOp('discard', from);
         this._render();
     },
 
@@ -618,6 +651,13 @@ const Inventory = {
             .inv-slot.ok { border-color: #5fe08a; box-shadow: 0 0 10px rgba(95,224,138,.7); }
             .inv-slot.sel, .inv-cell.sel { outline: 3px solid #ffd54a; outline-offset: -3px; }
             .inv-slot.bad, .inv-cell.bad { border-color: #e05f5f; }
+            .inv-trash { border-color: #8a4a4a; background: rgba(224,75,75,.08); }
+            .inv-trash.ok { border-color: #e24b4b; box-shadow: 0 0 10px rgba(226,75,75,.7); }
+            .inv-confirm { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
+            .inv-confirm > div { width: min(86%, 320px); padding: 16px; border-radius: 12px; background: #1b232b; border: 2px solid #e24b4b; text-align: center; font-size: 15px; }
+            .inv-confirm .d { margin: 8px 0 14px; color: #b8c6d2; font-size: 13px; }
+            .inv-confirm button { margin: 0 6px; padding: 10px 18px; font-size: 15px; border-radius: 8px; border: 2px solid #6d7b88; background: rgba(255,255,255,.08); color: #fff; cursor: pointer; touch-action: manipulation; }
+            .inv-confirm button.del { border-color: #e24b4b; background: rgba(226,75,75,.25); }
             .inv-side { width: min(100%, ${cfg.columns * 52 + 4}px); flex: none; }
             .inv-grid { display: grid; grid-template-columns: repeat(${cfg.columns}, 1fr); border: 2px solid #6d7b88; border-radius: 6px; overflow: hidden; }
             .inv-cell { position: relative; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
@@ -702,6 +742,14 @@ const Inventory = {
             cross.appendChild(el);
             this._slotEls[s.id] = el;
         }
+        // Kosz: okienko z czerwonym X; przeniesiony tu przedmiot znika po potwierdzeniu
+        const trash = document.createElement('div');
+        trash.className = 'inv-slot inv-trash';
+        trash.style.gridColumn = '3'; trash.style.gridRow = '4';
+        trash.innerHTML = '<svg viewBox="0 0 40 40"><path d="M10 10 L30 30 M30 10 L10 30" stroke="#e24b4b" stroke-width="6" stroke-linecap="round"/></svg><span class="lbl">Usuń</span>';
+        trash.addEventListener('click', () => this._tapTrash());
+        cross.appendChild(trash);
+        this._trashEl = trash;
         const gridEl = panel.querySelector('.inv-grid');
         this._cellEls = [];
         for (let i = 0; i < this.grid.length; i++) {
@@ -757,9 +805,10 @@ const Inventory = {
             el.classList.toggle('sel', !!sel && sel.type === 'slot' && sel.slot === s.id);
             el.classList.toggle('ok', !!selId && !(sel.type === 'slot' && sel.slot === s.id) && this._allowed(selId, s.id));
         }
+        if (this._trashEl) this._trashEl.classList.toggle('ok', !!selId);
         const info = this._dom.info;
         if (!selId) {
-            info.innerHTML = '<div class="d">Stuknij przedmiot, a potem pole siatki lub okienko ekwipunku, żeby go przenieść.</div>';
+            info.innerHTML = '<div class="d">Stuknij przedmiot, a potem pole siatki lub okienko ekwipunku, żeby go przenieść. Czerwone X to kosz: usuwa przedmiot po potwierdzeniu.</div>';
         } else {
             const it = this.items[selId];
             const label = sel.type === 'slot' ? 'Zdejmij' : 'Załóż';
