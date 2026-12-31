@@ -184,6 +184,15 @@ const MapWin = {
             }
         }
 
+        // biała strefa bezpieczna wokół tablicy (lista od serwera): jasny, półprzezroczysty krąg z obwódką
+        if (typeof SafeZone !== 'undefined' && SafeZone.list.length) {
+            for (const h of SafeZone.list) {
+                const m = SafeZone.pos(h); if (!m) continue;
+                const hx = X(m.x), hz = Z(m.z), hr = Math.max(7, h.r * s); if (hx < -hr || hz < -hr || hx > W + hr || hz > H + hr) continue;
+                g.beginPath(); g.arc(hx, hz, hr, 0, 6.2832); g.fillStyle = 'rgba(255,255,255,.28)'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = 'rgba(255,255,255,.95)'; g.stroke();
+            }
+        }
+
         // miejscowości: nazwa (prawdziwa z OSM), a przy odwiedzonych także herb
         if (typeof Places !== 'undefined') {
             g.textAlign = 'center'; g.lineJoin = 'round';

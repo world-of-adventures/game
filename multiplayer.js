@@ -133,6 +133,7 @@ const Multiplayer = {
             sock.on('inv_state', (s) => this._onInvState(s));
             sock.on('ent', (e) => this._onEnt(e));
             sock.on('harvest_result', (r) => this._onHarvestResult(r));
+            sock.on('hubs', (l) => { if (typeof SafeZone !== 'undefined') SafeZone.set(l); });          // tablice i białe strefy (serwer jest sędzią)
             sock.on('enemies', (l) => { if (typeof Enemies !== 'undefined') Enemies.apply(l); });
             sock.on('hp', (h) => { if (typeof Enemies !== 'undefined') Enemies.setHp(h); });
             sock.on('respawn', (c) => { this._onCorrect(c); if (typeof Enemies !== 'undefined') Enemies.onDeath(); });
@@ -279,6 +280,15 @@ const Multiplayer = {
         this._socket.emit('inv_op', op);
     },
 
+
+    // Zgłasza serwerowi tablicę ogłoszeń przy graczu; serwer wiąże ją po potwierdzeniu przez inne konto. Zwraca { ok, status } albo null.
+    claimHub(lat, lon, kind) {
+        return new Promise((resolve) => {
+            if (!this._socket || !this.connected || !this.playing) return resolve(null);
+            const timer = setTimeout(() => resolve(null), 5000);
+            this._socket.emit('hub', { lat, lon, kind }, (r) => { clearTimeout(timer); resolve(r || null); });
+        });
+    },
 
     sendAttack() { if (this._socket && this.connected) this._socket.emit('attack'); },
 

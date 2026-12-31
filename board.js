@@ -68,6 +68,16 @@ const NoticeBoard = {
         return true;
     },
 
+    // Zgłasza serwerowi pozycję tablicy (raz na miejsce; serwer wiąże ją po potwierdzeniu przez inne konto, patrz hubs.js)
+    _claimTick(delta) {
+        const c = this._claim; if (!c || c.done || !this.pos || !this.hub) return;
+        c.t -= delta; if (c.t > 0) return; c.t = 3;
+        if (typeof Multiplayer === 'undefined' || !Multiplayer.claimHub || typeof geoService === 'undefined') return;
+        if (++c.n > 12) { c.done = true; return; }
+        const ll = geoService.mToLatLon(this.pos.x, this.pos.z);
+        Multiplayer.claimHub(ll.lat, ll.lon, this.hub.kind).then((r) => { if (r && (r.status === 'known' || r.status === 'confirmed' || r.status === 'pending')) c.done = true; }).catch(() => { });
+    },
+
     // Żółty wykrzyknik nad tablicą (jest nowe zadanie, którego jeszcze nie otwarto)
     setMark(on) { this.mark = !!on; this._markTick(0); },
     _markTick(delta) {
@@ -124,7 +134,7 @@ const NoticeBoard = {
     // ready(x,z) -> czy chunk w tym punkcie ma już siatkę; hf = wysokość terenu; player = playerGroup; cam = kontroler kamery
     update(delta, scene, ready, hf, player, cam) {
         const H = this.hub; if (!H) return;
-        if (this.placed) { this._markTick(delta); return; }
+        if (this.placed) { this._markTick(delta); this._claimTick(delta); return; }
         this._wait -= delta; if (this._wait > 0) return; this._wait = 0.5;
         for (const [dx, dz] of [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16], [16, 16], [-16, -16], [16, -16], [-16, 16]]) if (!ready(H.x + dx, H.z + dz)) return;
         let bx = H.x, bz = H.z, ok = false;
@@ -141,6 +151,7 @@ const NoticeBoard = {
         m.rotation.y = 0;            // przód tablicy patrzy na +z (gracz stoi od południa)
         if (!m.parent) scene.add(m);
         this.placed = true; this.pos = { x: bx, z: bz }; this._markTick(0);
+        this._claim = { n: 0, t: 2, done: false };         // zgłoszenie tablicy serwerowi (strefa biała): kilka prób, aż serwer odpowie
         // gracz: 3,2 m przed tablicą, twarzą do niej (tylko jeśli jeszcze stoi w miejscu startu)
         const d = Math.hypot(player.position.x - H.x, player.position.z - H.z);
         if (d < 6) {

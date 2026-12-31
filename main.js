@@ -129,7 +129,7 @@ function teardownWorld() {
     if (worker) { worker.onmessage = null; worker.terminate(); worker = null; }
     tiles.clear(); overview.clear();
     lastBiome = null; biomePending = false;
-    MapWin.reset(); Places.reset(); NoticeBoard.reset(scene);
+    MapWin.reset(); Places.reset(); NoticeBoard.reset(scene); if (typeof SafeZone !== 'undefined') SafeZone.reset(scene);
     if (typeof Plants !== 'undefined' && Plants.remoteDead) Plants.remoteDead.clear();
     if (typeof Stones !== 'undefined') Stones.clearRemote();
     if (typeof Buildings !== 'undefined') Buildings._in = null;
@@ -619,6 +619,7 @@ function animate() {
         chunkTimer += delta;
         if (chunkTimer > 0.25) { chunkTimer = 0; updateChunks(); }
         NoticeBoard.update(delta, scene, chunkReadyAt, getTerrainHeight, playerGroup, cameraController);
+        if (typeof SafeZone !== 'undefined') SafeZone.update(delta, scene, getTerrainHeight, playerGroup);
 
         const t = clock.elapsedTime * MENU_CAM.speed;
         const px = playerGroup.position.x, pz = playerGroup.position.z;
@@ -643,6 +644,7 @@ function animate() {
     Buildings.resolveCollision(playerGroup.position, Mount.active ? 0.9 : null, !Mount.active);   // ściany budynków też (gracz może wejść drzwiami)
     NoticeBoard.collide(playerGroup.position, Mount.active ? 0.9 : null);                       // tablica ogłoszeń jest twarda
     NoticeBoard.update(delta, scene, chunkReadyAt, getTerrainHeight, playerGroup, cameraController);
+    if (typeof SafeZone !== 'undefined') SafeZone.update(delta, scene, getTerrainHeight, playerGroup);
     if (TravelScreen.active && !Menu.isOpen) {       // po szybkiej podróży: ekran znika, gdy okolica postaci jest już załadowana
         const p = playerGroup.position;
         const chunksOk = [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]].every(([dx, dz]) => chunkReadyAt(p.x + dx, p.z + dz));
