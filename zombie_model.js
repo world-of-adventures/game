@@ -140,35 +140,60 @@ const ZombieModel = {
         for (const n of ['eyeL', 'eyeR']) { const p = av.parts[n]; if (p) { p.scale.setScalar(1.5); for (const ch of p.children) if (ch.material) ch.material = this._eyeMat; } }
 
         const d = Player.config.dims, head = av.parts.head, torso = av.parts.torso;
-        const mk = (geo, color, rough) => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: rough == null ? 0.95 : rough, flatShading: true, side: THREE.DoubleSide }));
+        // Ozdoby (usta, rana, strzępy koszuli, kępki włosów) scalamy w DWIE siatki z kolorami wierzchołków (głowa, tułów) i wspólny materiał:
+        // wcześniej to było 13 osobnych siatek i materiałów na każdego zombie, czyli 13 dodatkowych wywołań rysowania.
+        if (!ZombieModel._decorMat) ZombieModel._decorMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide });
         const own = [];
+        const parts = { head: { p: [], c: [] }, torso: { p: [], c: [] } };
+        const put = (dest, geo, color, obj) => {              // dopisuje geometrię (po transformacji obiektu `obj`) do scalonej siatki
+            obj.updateMatrix();
+            const g = geo.index ? geo.toNonIndexed() : geo;
+            g.applyMatrix4(obj.matrix);
+            const pos = g.attributes.position.array, col = new THREE.Color(color);
+            for (let k = 0; k < pos.length; k += 3) { dest.p.push(pos[k], pos[k + 1], pos[k + 2]); dest.c.push(col.r, col.g, col.b); }
+            if (g !== geo) g.dispose(); geo.dispose();
+        };
         // otwarte usta i ciemny rozdarty policzek
-        const mouth = mk(new THREE.SphereGeometry(d.headR * 0.38, 8, 6), 0x1a0707); mouth.scale.set(1.0, 0.75, 0.5);
-        mouth.position.set(0, d.headR - d.headR * 0.52, d.headR * 0.86); head.add(mouth); own.push(mouth);
+        const mouth = new THREE.Object3D(); mouth.scale.set(1.0, 0.75, 0.5);
+        mouth.position.set(0, d.headR - d.headR * 0.52, d.headR * 0.86);
+        put(parts.head, new THREE.SphereGeometry(d.headR * 0.38, 8, 6), 0x1a0707, mouth);
         // rana na piersi i brudne plamy
-        const wound = mk(new THREE.SphereGeometry(0.1, 7, 5), 0x4a1212); wound.scale.set(1.1, 0.9, 0.25);
-        wound.position.set(rnd(-0.1, 0.1), 0.36, d.torsoR * d.torsoDepth * 0.95); wound.rotation.z = rnd(-0.6, 0.6); torso.add(wound); own.push(wound);
+        const wound = new THREE.Object3D(); wound.scale.set(1.1, 0.9, 0.25);
+        wound.position.set(rnd(-0.1, 0.1), 0.36, d.torsoR * d.torsoDepth * 0.95); wound.rotation.z = rnd(-0.6, 0.6);
+        put(parts.torso, new THREE.SphereGeometry(0.1, 7, 5), 0x4a1212, wound);
         // postrzępione skrawki koszuli zwisające z dołu tułowia
-        const rag = (w, h, x, z, tilt) => { const g = new THREE.PlaneGeometry(w, h); g.translate(0, -h / 2, 0); const r = mk(g, m.shirt.color.getHex()); r.material.color.multiplyScalar(0.85); r.position.set(x, 0.02, z); r.rotation.set(tilt, rnd(-0.5, 0.5), rnd(-0.15, 0.15)); torso.add(r); own.push(r); };
+        const ragCol = m.shirt.color.clone().multiplyScalar(0.85);
+        const rag = (w, h, x, z, tilt) => { const g = new THREE.PlaneGeometry(w, h); g.translate(0, -h / 2, 0); const r = new THREE.Object3D(); r.position.set(x, 0.02, z); r.rotation.set(tilt, rnd(-0.5, 0.5), rnd(-0.15, 0.15)); put(parts.torso, g, ragCol, r); };
         for (let i = 0; i < 5; i++) rag(rnd(0.07, 0.13), rnd(0.14, 0.3), -0.18 + i * 0.09, d.torsoR * d.torsoDepth * 0.8 * (i % 2 ? 1 : -1) * (R() < 0.5 ? 1 : 0.6), (i % 2 ? 0.2 : -0.2));
         // rzadkie, posklejane kępki włosów na czaszce (reszta głowy łysa)
-        const hairM = new THREE.MeshStandardMaterial({ color: 0x3a3228, roughness: 1, flatShading: true });
         const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
         for (let i = 0; i < 6; i++) {
             const a = rnd(0, Math.PI * 2), el = rnd(0.55, 1.15);            // kąt wokół głowy i wysokość nad równikiem
             dir.set(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el) * 0.9 - 0.25).normalize();
-            const len = rnd(0.07, 0.13), tuft = new THREE.Mesh(new THREE.ConeGeometry(0.014, len, 4), hairM);
+            const len = rnd(0.07, 0.13), tuft = new THREE.Object3D();
             tuft.position.copy(dir).multiplyScalar(d.headR * 0.97 + len * 0.4); tuft.position.y += d.headR;
             tuft.quaternion.setFromUnitVectors(up, dir);
-            tuft.rotateX(rnd(-0.5, 0.5)); head.add(tuft); own.push(tuft);
+            tuft.rotateX(rnd(-0.5, 0.5));
+            put(parts.head, new THREE.ConeGeometry(0.014, len, 4), 0x3a3228, tuft);
         }
-        own.push({ geometry: null, material: hairM });
+        const decor = [];
+        for (const [name, host] of [['head', head], ['torso', torso]]) {
+            const dd = parts[name]; if (!dd.p.length) continue;
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(dd.p, 3));
+            g.setAttribute('color', new THREE.Float32BufferAttribute(dd.c, 3));
+            g.computeVertexNormals();
+            const mesh = new THREE.Mesh(g, ZombieModel._decorMat);
+            host.add(mesh); own.push(mesh); decor.push(mesh);
+        }
 
         const group = new THREE.Group();
         group.add(av.root);
         av.root.scale.setScalar(this.config.scale);
         const z = {
-            root: group, av, parts: av.parts, mode: 0, atkT: -1, riseT: -1, _t: 0, _own: own,
+            root: group, av, parts: av.parts, mode: 0, atkT: -1, riseT: -1, _t: 0, _own: own, decor, lod: 0,
+            // 0 = blisko (z ozdobami), 1 = daleko (bez ozdób: mniej wywołań rysowania)
+            setLod(l) { l = l ? 1 : 0; if (l === this.lod) return; this.lod = l; for (const m of this.decor) m.visible = !l; },
             rise() { this.riseT = 0; },
             // dt [s], speed [m/s], tryb 0/1/2, ground(x,z) opcjonalnie (IK stóp)
             update(dt, speed, mode, ground) {
@@ -192,7 +217,7 @@ const ZombieModel = {
                 av.root.position.y = -(1 - Math.min(1, zrise * 1.15)) * C.riseDepth * Math.max(0.2, C.scale);    // wynurza się z ziemi
                 this._t += dt;
             },
-            dispose() { av.dispose(); for (const o of this._own) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); } }
+            dispose() { av.dispose(); for (const o of this._own) { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== ZombieModel._decorMat) o.material.dispose(); } }
         };
         return z;
     }

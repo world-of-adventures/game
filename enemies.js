@@ -4,7 +4,7 @@
 //  Nowy typ wroga: dopisz model w _makeWolf (albo podobną funkcję) i wybierz go po polu `type` z serwera.
 // =====================================================================
 const Enemies = {
-    config: { interp: 10, follow: 8, extrapolate: 0.3, maxWolves: 28, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2 },      // maxWolves: ile wrogów (wilki + zombie) naraz
+    config: { interp: 10, follow: 8, extrapolate: 0.3, maxWolves: 28, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2, lodWolf: 28, lodZombie: 38, lodSlow: 70 },      // lod*: [m] od tej odległości uproszczony model; lodSlow: dalej animacja ok. 15 razy na sekundę      // maxWolves: ile wrogów (wilki + zombie) naraz
 
     _scene: null, _player: null, _wolves: new Map(), _arrows: [],
     hp: 100, maxHp: 100, _hurtT: -99, _t: 0, _shown: false,
@@ -183,7 +183,7 @@ const Enemies = {
     _drawHud() { if (typeof Hud !== 'undefined') Hud.setHp(this.hp, this.maxHp); },      // pasek życia jest w karcie gracza (hud.js)
 
     // ---------- co klatkę ----------
-    update(delta, getHeight) {
+    update(delta, getHeight, playerPos) {
         this._t += delta;
         for (let i = this._arrows.length - 1; i >= 0; i--) {
             const a = this._arrows[i];
@@ -208,7 +208,16 @@ const Enemies = {
             const inst = delta > 0 ? Math.hypot(g.position.x - ox, g.position.z - oz) / delta : 0;
             w.moveV += (Math.min(8, inst) - w.moveV) * Math.min(1, delta * 8);
             const speed = w.moveV < 0.15 ? 0 : Math.min(6, w.moveV);
-            if (u.rig) { u.rig.update(delta, speed, w.st, w.type === 'z' ? getHeight : undefined); if (w.flash > 0) { w.flash -= delta; const f = 1 + Math.max(0, w.flash) * 0.35; g.scale.set(f, f, f); } else if (g.scale.x !== 1) g.scale.set(1, 1, 1); w.bar.visible = w.hp < w.mx; continue; }
+            if (u.rig) {
+                // poziom szczegółowości wg odległości od gracza (z histerezą 3 m): daleko uproszczona siatka wilka / zombie bez ozdób
+                const C = this.config, dist = playerPos ? Math.hypot(g.position.x - playerPos.x, g.position.z - playerPos.z) : 0, lodAt = w.type === 'z' ? C.lodZombie : C.lodWolf;
+                const far = w.far ? dist > lodAt - 3 : dist > lodAt + 3;
+                if (far !== w.far) { w.far = far; if (u.rig.setLod) u.rig.setLod(far ? 1 : 0); }
+                // bardzo daleko animujemy rzadziej (z nazbieranym czasem), co oszczędza procesor
+                w.acc = (w.acc || 0) + delta;
+                if (dist <= C.lodSlow || w.acc >= 0.066) { u.rig.update(w.acc, speed, w.st, w.type === 'z' ? getHeight : undefined); w.acc = 0; }
+            }
+            if (u.rig) { if (w.flash > 0) { w.flash -= delta; const f = 1 + Math.max(0, w.flash) * 0.35; g.scale.set(f, f, f); } else if (g.scale.x !== 1) g.scale.set(1, 1, 1); w.bar.visible = w.hp < w.mx; continue; }
             u.phase += delta * (4 + speed * 2.2);
             const sw = Math.min(1, speed / 3) * 0.7;
             u.legs[0].rotation.x = Math.sin(u.phase) * sw; u.legs[3].rotation.x = Math.sin(u.phase) * sw;

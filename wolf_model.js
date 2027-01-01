@@ -13,10 +13,9 @@ const WolfModel = {
 
     _dec(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; },
 
-    // Wspólna geometria z wagami skinningu (liczona raz)
-    _build() {
-        if (this._shared) return this._shared;
-        const Q = new Int16Array(this._dec(WolfData.Q)), CB = new Uint8Array(this._dec(WolfData.CB)), IX = new Uint16Array(this._dec(WolfData.IX));
+    // Geometria z wagami skinningu z danych (Q, CB, IX) jednego poziomu szczegółowości (wagi liczone z położenia wierzchołków)
+    _makeGeo(dQ, dCB, dIX) {
+        const Q = new Int16Array(this._dec(dQ)), CB = new Uint8Array(this._dec(dCB)), IX = new Uint16Array(this._dec(dIX));
         const N = Q.length / 3, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), cc = new THREE.Color();
         for (let i = 0; i < N * 3; i++) pos[i] = Q[i] / 32767 * 0.96;
         for (let i = 0; i < N; i++) { cc.setRGB(CB[i * 3] / 255, CB[i * 3 + 1] / 255, CB[i * 3 + 2] / 255); col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b; }
@@ -59,12 +58,19 @@ const WolfModel = {
         geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
         geo.setIndex(new THREE.BufferAttribute(IX, 1));
         geo.computeVertexNormals();
+        return geo;
+    },
+
+    // Wspólne zasoby wszystkich wilków (liczone raz): geometria bliska i daleka, materiały
+    _build() {
+        if (this._shared) return this._shared;
         this._shared = {
-            geo,
+            geo: this._makeGeo(WolfData.Q, WolfData.CB, WolfData.IX),                                  // blisko (ok. 4 tys. trójkątów)
+            geo1: WolfData.Q1 ? this._makeGeo(WolfData.Q1, WolfData.CB1, WolfData.IX1) : null,         // daleko (ok. 1 tys.)
             mat: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, skinning: true }),   // jak reszta gry: bez konwersji sRGB (renderer gry jest liniowy)
             iris: new THREE.MeshStandardMaterial({ color: 0xd9a21b, emissive: 0x4a2e00, roughness: 0.25 }),
             pup: new THREE.MeshStandardMaterial({ color: 0x050403, roughness: 0.2 }),
-            irisGeo: new THREE.SphereGeometry(0.014, 12, 10), pupGeo: new THREE.SphereGeometry(0.0085, 14, 10)
+            irisGeo: new THREE.SphereGeometry(0.014, 8, 6), pupGeo: new THREE.SphereGeometry(0.0085, 8, 6)
         };
         return this._shared;
     },
@@ -103,7 +109,7 @@ const WolfModel = {
             const pup = new THREE.Mesh(sh.pupGeo, sh.pup); pup.position.z = 0.007; pup.scale.set(1, 1, 0.45);
             g.add(iris, pup); head.add(g); eyes.push(g);
         }
-        return new WolfRig({ root, body, neck, head, jaw, earL, earR, tl, legs, eyes }, this.config);
+        return new WolfRig({ root, mesh, geoNear: sh.geo, geoFar: sh.geo1, body, neck, head, jaw, earL, earR, tl, legs, eyes }, this.config);
     }
 };
 
@@ -112,7 +118,16 @@ class WolfRig {
         Object.assign(this, p);
         this.cfg = cfg; this.t = Math.random() * 20; this.state = 0; this.phi = Math.random() * 6; this.blinkAt = 1 + Math.random() * 3; this.blinkT = -1;
         this.sniff = 0; this.nextSniff = 3 + Math.random() * 6; this.biteT = -1; this.biteWait = 0; this.ears = [{ g: p.earL, s: 1, tw: 0 }, { g: p.earR, s: -1, tw: 0 }];
-        this.lastSt = 0;
+        this.lastSt = 0; this.lod = 0;
+    }
+
+    // Poziom szczegółowości: 0 = blisko (pełna siatka i oczy), 1 = daleko (uproszczona siatka, bez oczu: mniej trójkątów i wywołań rysowania)
+    setLod(l) {
+        l = l ? 1 : 0;
+        if (l === this.lod) return;
+        this.lod = l;
+        this.mesh.geometry = (l && this.geoFar) ? this.geoFar : this.geoNear;
+        for (const e of this.eyes) e.visible = !l;
     }
 
     // dt [s]; speed = prędkość ruchu wilka [m/s]; st = stan z serwera (0 spokój, 1 pościg, 2 atak)

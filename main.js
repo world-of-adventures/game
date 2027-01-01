@@ -658,7 +658,7 @@ function animate() {
     Buildings.cutRadius = camera.position.distanceTo(playerGroup.position) + Buildings.config.cutMargin;   // cięcie tylko w zasięgu kamery
     Buildings.update(delta, playerGroup.position, scene);          // drzwi otwierają się same
     avatar.update(delta, Mount.update(delta, playerController.state));   // na wierzchowcu: poza siedząca, bez IK stóp
-    Enemies.update(delta, getTerrainHeight);          // wilki (z serwera) + pasek życia
+    Enemies.update(delta, getTerrainHeight, playerGroup.position);          // wilki (z serwera) + pasek życia
     Multiplayer.update(delta, getTerrainHeight);     // wysyłanie pozycji + inni gracze
     Gather.update(delta);                            // zamach kamieniem nakładany na pozę postaci
     Inventory.update(delta, playerGroup.position);   // podnoszenie kamieni; przy otwartym plecaku rysuje podgląd postaci
