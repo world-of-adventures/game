@@ -22,7 +22,7 @@ const Merchant = {
             dirt: c(0x7c5a3e), path: c(0xd2b88c), grass: c(0x5b8236), woodD: c(0x614027), woodM: c(0x8c5a32), woodL: c(0xb07c4f),
             iron: c(0x42464b), canvas: c(0xf0e6ce), stripe: c(0xc9603c), banner: c(0xb88f54), glass: c(0xffd27a),
             red: c(0xd64045), blue: c(0x3a86ff), green: c(0x38b000), skin: c(0xe0a985), beard: c(0xd8d2c4),
-            leaf: c(0x5d7d45), leafD: c(0x48652f), plum: c(0x7a4f7d), plumD: c(0x5f3a66), straw: c(0xe0be63), crystal: c(0x8ff0e4), mush: c(0xc4453d)
+            donkey: c(0x8d8378), donkeyD: c(0x6f675e), muzzle: c(0xd9cfbf), hoof: c(0x2e2a26), strap: c(0x8a3a2a), leaf: c(0x5d7d45), leafD: c(0x48652f), plum: c(0x7a4f7d), plumD: c(0x5f3a66), straw: c(0xe0be63), crystal: c(0x8ff0e4), mush: c(0xc4453d)
         });
     },
     _solid() { return this._sm || (this._sm = new THREE.MeshLambertMaterial({ vertexColors: true })); },
@@ -103,7 +103,6 @@ const Merchant = {
 
     _build() {
         const M = this._mats(), g = new THREE.Group();
-        this._box(g, 5.6, 0.44, 2.18, M.dirt, 0, -0.22, 0); this._box(g, 5.7, 0.2, 2.3, M.path, 0, 0.1, 0);
 
         // --- wóz ---
         const cart = new THREE.Group(); cart.position.set(-0.9, 0.2, -0.1); g.add(cart);
@@ -128,7 +127,7 @@ const Merchant = {
         this._box(cart, 0.16, 0.22, 0.16, M.glass, 1.16, 1.53, 0.54); this._box(cart, 0.2, 0.05, 0.2, M.iron, 1.16, 1.66, 0.54);
 
         // --- sprzedawca ---
-        const m = new THREE.Group(); m.position.set(1.85, 0.2, 0.35); m.rotation.y = -0.15; g.add(m);
+        const m = new THREE.Group(); m.position.set(-2.05, 0.2, 1.55); m.rotation.y = 0.5; g.add(m);
         [-0.13, 0.13].forEach(x => { this._box(m, 0.17, 0.14, 0.28, M.woodD, x, 0.07, 0.05); this._box(m, 0.15, 0.3, 0.15, M.iron, x, 0.27, 0); });
         const torso = new THREE.Group(), head = new THREE.Group(), arm = new THREE.Group();
         head.position.set(0, 1.2, 0); arm.position.set(-0.28, 1.08, 0.02);
@@ -145,11 +144,31 @@ const Merchant = {
         this._box(torso, 0.2, 0.22, 0.12, M.woodL, -0.38, 0.85, -0.38);
         const pan = this._cyl(torso, 0.16, 0.16, 0.05, 8, M.iron, 0.39, 0.95, -0.4, Math.PI / 2); pan.scale.set(1.1, 1, 1);
 
+        // --- osiołek w zaprzęgu (głową do +x); głowa, uszy i ogon to osobne części (animacja) ---
+        const dk = new THREE.Group(); dk.position.set(1.95, 0.2, -0.1); g.add(dk);
+        this._box(dk, 1.1, 0.5, 0.46, M.donkey, 0, 0.88, 0); this._box(dk, 0.5, 0.2, 0.44, M.muzzle, 0.15, 0.66, 0);          // tułów, jaśniejszy brzuch
+        this._box(dk, 0.3, 0.52, 0.3, M.donkey, 0.52, 1.1, 0, 0, 0, -0.45);                                                   // szyja
+        this._box(dk, 0.2, 0.08, 0.34, M.strap, 0.32, 0.96, 0); this._box(dk, 0.14, 0.5, 0.14, M.strap, 0.32, 0.85, 0.26, 0, 0, 0); this._box(dk, 0.14, 0.5, 0.14, M.strap, 0.32, 0.85, -0.26, 0, 0, 0);   // uprząż
+        this._box(dk, 0.4, 0.06, 0.2, M.woodL, -0.15, 1.16, 0);                                                              // siodełko
+        [[0.4, 0.17], [0.4, -0.17], [-0.4, 0.17], [-0.4, -0.17]].forEach(([x, z]) => {
+            this._box(dk, 0.13, 0.58, 0.13, M.donkeyD, x, 0.3, z); this._box(dk, 0.15, 0.1, 0.15, M.hoof, x, 0.03, z);
+        });
+        // dyszle od wozu do uprzęży
+        [-0.3, 0.3].forEach(z => this._box(g, 1.7, 0.06, 0.06, M.woodD, 1.15, 1.0, z));
+        const dhead = new THREE.Group(); dhead.position.set(0.66, 1.3, 0); dhead.userData.keep = true; dk.add(dhead);
+        this._box(dhead, 0.5, 0.26, 0.24, M.donkey, 0.24, 0, 0, 0, 0, -0.18); this._box(dhead, 0.2, 0.2, 0.2, M.muzzle, 0.5, -0.05, 0, 0, 0, -0.18);
+        this._box(dhead, 0.04, 0.04, 0.02, M.hoof, 0.3, 0.07, 0.125); this._box(dhead, 0.04, 0.04, 0.02, M.hoof, 0.3, 0.07, -0.125);
+        this._box(dhead, 0.4, 0.05, 0.06, M.donkeyD, 0.0, 0.16, 0);                                                           // grzywa
+        const ear = (z, rx) => { const e = new THREE.Group(); e.position.set(0.05, 0.13, z); e.userData.keep = true; dhead.add(e); this._box(e, 0.06, 0.32, 0.05, M.donkeyD, 0, 0.15, 0, rx, 0, 0); return e; };
+        const earL = ear(0.08, 0.25), earR = ear(-0.08, -0.25);
+        const tail = new THREE.Group(); tail.position.set(-0.55, 1.05, 0); tail.userData.keep = true; dk.add(tail);
+        this._box(tail, 0.05, 0.5, 0.05, M.donkeyD, 0, -0.25, 0); this._box(tail, 0.09, 0.14, 0.09, M.hoof, 0, -0.55, 0);
+
         g.updateMatrixWorld(true);
-        [torso, head, arm].forEach(pt => this._merge(pt));     // ruchome części osobno (najpierw, bo leżą w podgrupach)
+        [torso, head, arm, dhead, earL, earR, tail].forEach(pt => this._merge(pt));     // ruchome części osobno (najpierw, bo leżą w podgrupach)
         g.updateMatrixWorld(true);
         this._merge(g);
-        this._idle = { torso, head, arm };
+        this._idle = { torso, head, arm, dhead, earL, earR, tail };
         return g;
     },
 
@@ -170,13 +189,13 @@ const Merchant = {
             let spot = null;
             for (const [dx, dz] of this.SPOTS) {
                 const x = B.pos.x + dx, z = B.pos.z + dz;
-                if ([-2.6, 0, 2.6].every(o => B._free(x + o, z, hf)) && B._free(x, z + 1.4, hf)) { spot = { x, z }; break; }
+                if ([-2.6, 0, 2.6, 3.4].every(o => B._free(x + o, z, hf)) && B._free(x - 2, z + 1.6, hf)) { spot = { x, z }; break; }
             }
             if (!spot) spot = { x: B.pos.x + this.SPOTS[0][0], z: B.pos.z + this.SPOTS[0][1] };
-            const hs = [-2.6, 0, 2.6].map(o => hf(spot.x + o, spot.z));
+            const hs = [-2.6, 0, 2.6, 3.4].map(o => hf(spot.x + o, spot.z));
             const mesh = this._build();
-            mesh.position.set(spot.x, Math.max(...hs) - 0.15, spot.z);
-            const lab = this._label = this._labelSprite(); lab.position.set(0.5, 3.3, 0); mesh.add(lab);
+            mesh.position.set(spot.x, hs.reduce((a, b) => a + b, 0) / hs.length - 0.22, spot.z);      // koła stoją na ziemi (brak podłoża)
+            const lab = this._label = this._labelSprite(); lab.position.set(-2.0, 3.0, 1.5); mesh.add(lab);
             scene.add(mesh);
             this.mesh = mesh; this.pos = spot; this.placed = true;
             return;
@@ -189,13 +208,17 @@ const Merchant = {
             I.head.rotation.y = Math.max(-1, Math.min(1, Math.sin(t * 0.55) * 1.8)) * 0.45;
             I.head.rotation.x = Math.sin(t * 1.7) * 0.04;
             I.arm.rotation.x = -Math.pow(Math.max(0, Math.sin(t * 0.8)), 4) * 0.75 + Math.sin(t * 2.2) * 0.03;
+            I.dhead.rotation.z = -0.08 + Math.sin(t * 0.7) * 0.1 - Math.pow(Math.max(0, Math.sin(t * 0.25)), 6) * 0.35;     // kiwa głową, czasem zwiesza ją niżej
+            I.earL.rotation.x = 0.25 + Math.pow(Math.max(0, Math.sin(t * 1.3)), 8) * 0.5;
+            I.earR.rotation.x = -0.25 - Math.pow(Math.max(0, Math.sin(t * 1.3 + 2)), 8) * 0.5;
+            I.tail.rotation.x = Math.sin(t * 1.6) * 0.3;
         }
     },
 
     // twarde: wóz (dwa koła kolizji) i sprzedawca; pos = pozycja gracza (zmieniana), pr = promień gracza
     collide(pos, pr) {
         if (!this.placed || !this.pos) return false;
-        const P = this.pos, circles = [[-1.45, -0.1, 0.95], [-0.35, -0.1, 0.95], [1.85, 0.35, 0.4]];
+        const P = this.pos, circles = [[-1.45, -0.1, 0.95], [-0.35, -0.1, 0.95], [1.6, -0.1, 0.5], [2.3, -0.1, 0.5], [2.95, -0.1, 0.35], [-2.05, 1.55, 0.4]];
         let hit = false;
         for (const [ox, oz, r] of circles) {
             const cx = P.x + ox, cz = P.z + oz, R = r + (pr == null ? 0.4 : pr), dx = pos.x - cx, dz = pos.z - cz, d2 = dx * dx + dz * dz;
@@ -225,7 +248,7 @@ const Merchant = {
         const rc = this._rc || (this._rc = new THREE.Raycaster());
         rc.setFromCamera(ndc, camera);
         if (!rc.intersectObject(this.mesh, true).length) return;
-        const dx = player.position.x - (this.pos.x + 0.5), dz = player.position.z - this.pos.z;
+        const dx = player.position.x - (this.pos.x - 0.5), dz = player.position.z - this.pos.z;
         if (Math.hypot(dx, dz) > this.TAP_RANGE) { if (typeof Inventory !== 'undefined') Inventory.toast('Podejdź bliżej kupca'); return; }
         if (typeof Shop !== 'undefined') Shop.open();
     }

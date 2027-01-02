@@ -154,9 +154,10 @@ const Inventory = {
         },
         shield: {
             name: 'Drewniana tarcza',
-            desc: 'Okrągła tarcza z desek, obita żelazem. Trzymana w lewej ręce. (Na razie bez wpływu na walkę.)',
+            desc: 'Okrągła tarcza z desek, obita żelazem. Trzymana w lewej ręce. +3 do obrony: każde otrzymane trafienie jest słabsze o 3 punkty.',
             slots: ['handL'],
             stack: 1,
+            defense: 3,
             icon: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="#9a6a3a" stroke="#3b2814" stroke-width="2.5"/><path d="M13 8 L13 32 M20 6 L20 34 M27 8 L27 32" stroke="#6b4522" stroke-width="2"/><circle cx="20" cy="20" r="4.5" fill="#9b978d" stroke="#3a3f45" stroke-width="2"/></svg>',
             held() { return Inventory._heldTool('shield'); }
         },
