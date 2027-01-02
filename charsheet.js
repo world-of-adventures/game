@@ -101,6 +101,8 @@ const Sheet = {
             const w = inv && inv.getWeapon && inv.getWeapon(), it = w && inv.items[w.id];
             h += '<div class="sh-nick">' + esc(nick) + '</div>' + row('Życie', Math.round(hud.hp == null ? 100 : hud.hp) + ' / ' + (hud.hpMax || 100)) + row('Mana', Math.round(hud.mana == null ? 100 : hud.mana) + ' / ' + (hud.manaMax || 100));
             h += row('Broń', w ? esc((it && it.name) || w.id) : 'brak (pięści)') + row('Obrażenia', w ? w.damage : 1) + row('Zasięg', w ? (w.ranged || w.reach) + ' m' + (w.ranged ? ' (dystansowa)' : '') : '—');
+            const def = inv ? Object.values(inv.equip || {}).reduce((sum, id) => sum + ((id && inv.items[id] && inv.items[id].defense) || 0), 0) : 0;
+            h += row('Obrona', def ? '+' + def : '0');
             if (w && w.tool) h += row('Narzędzie', w.tool === 'tree' ? 'drzewa (podwójny zbiór)' : 'kamienie (podwójny zbiór)');
         } else if (this.tab === 'skills') {
             const list = this.ORDER.filter((id) => this.skills[id]);
