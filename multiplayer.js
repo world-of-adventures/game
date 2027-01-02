@@ -137,6 +137,7 @@ const Multiplayer = {
             sock.on('enemies', (l) => { if (typeof Enemies !== 'undefined') Enemies.apply(l); });
             sock.on('hp', (h) => { if (typeof Enemies !== 'undefined') Enemies.setHp(h); });
             sock.on('respawn', (c) => { this._onCorrect(c); if (typeof Enemies !== 'undefined') Enemies.onDeath(); });
+            sock.on('skills', (m) => { if (typeof Sheet !== 'undefined') Sheet.onSkills(m); });
             sock.on('loot', (l) => { if (typeof Enemies !== 'undefined') Enemies.onLoot(l); });
         }).catch(() => { this._connecting = false; this._setHud('Brak połączenia z serwerem'); this._settleConn('offline'); });
     },

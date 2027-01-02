@@ -8,7 +8,8 @@
 const Sheet = {
     isOpen: false,
     tab: 'char',
-    skills: [],            // wpisy umiejętności (na razie brak)
+    skills: {},            // stan od serwera: { id: { name, level, xp, need } } (exp liczy serwer)
+    ORDER: ['adventurer', 'spear', 'sword', 'axe'],
     ICON: '<svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">' +
         '<circle cx="16" cy="10" r="4.5" fill="rgba(255,255,255,.18)"/><path d="M7 27 C7 19 25 19 25 27 Z" fill="rgba(255,255,255,.18)"/></svg>',
 
@@ -57,6 +58,18 @@ const Sheet = {
         this._el = el; this._body = el.querySelector('.sh-body'); this._tabs = tabs;
     },
 
+    // Serwer przysłał stan umiejętności (przy wejściu) albo exp za zabicie potwora (gain) i ewentualne awanse (up)
+    onSkills(m) {
+        if (!m || !m.skills) return;
+        this.skills = m.skills;
+        const inv = typeof Inventory !== 'undefined' ? Inventory : null;
+        if (inv && inv.toast) {
+            if (m.gain) inv.toast('+' + m.gain + ' exp');
+            for (const u of (m.up || [])) inv.toast('Awans: ' + ((m.skills[u.id] && m.skills[u.id].name) || u.id) + ' - poziom ' + u.level + '!');
+        }
+        if (this.isOpen && this.tab === 'skills') this.render();
+    },
+
     toggle() { this.isOpen ? this.close() : this.open(); },
     open() {
         if (!this._el) return;
@@ -90,7 +103,13 @@ const Sheet = {
             h += row('Broń', w ? esc((it && it.name) || w.id) : 'brak (pięści)') + row('Obrażenia', w ? w.damage : 1) + row('Zasięg', w ? (w.ranged || w.reach) + ' m' + (w.ranged ? ' (dystansowa)' : '') : '—');
             if (w && w.tool) h += row('Narzędzie', w.tool === 'tree' ? 'drzewa (podwójny zbiór)' : 'kamienie (podwójny zbiór)');
         } else if (this.tab === 'skills') {
-            h = this.skills.length ? this.skills.map((s) => row(esc(s.name), 'poz. ' + (s.level || 1))).join('') : '<div class="sh-empty">Nie masz jeszcze żadnych umiejętności.<br>Pojawią się tu, gdy je poznasz.</div>';
+            const list = this.ORDER.filter((id) => this.skills[id]);
+            h = list.length ? list.map((id) => {
+                const s = this.skills[id], pct = s.need ? Math.round(100 * s.xp / s.need) : 100;
+                return '<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.1)"><div style="display:flex;justify-content:space-between"><span>' + esc(s.name) + '</span><span>poz. ' + s.level + '</span></div>' +
+                    '<div style="height:8px;margin-top:5px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden"><div style="height:100%;width:' + pct + '%;background:#5fe08a"></div></div>' +
+                    '<div style="font-size:11px;color:#9fb0c0;margin-top:2px">' + (s.need ? s.xp + ' / ' + s.need + ' exp' : 'poziom maksymalny') + '</div></div>';
+            }).join('') : '<div class="sh-empty">Umiejętności wczytają się po wejściu do gry.</div>';
         } else {
             const bon = this.armorBonuses(), keys = Object.keys(bon), names = { def: 'Obrona' };
             h = keys.length ? keys.map((k) => row(names[k] || esc(k), '+' + bon[k])).join('') : '<div class="sh-empty">Brak bonusów z pancerza.<br>Załóż zbroję, aby zobaczyć tu jej premie.</div>';
