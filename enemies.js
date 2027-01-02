@@ -4,7 +4,7 @@
 //  Nowy typ wroga: dopisz model w _makeWolf (albo podobną funkcję) i wybierz go po polu `type` z serwera.
 // =====================================================================
 const Enemies = {
-    config: { interp: 10, follow: 8, extrapolate: 0.3, maxWolves: 28, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2, lodWolf: 28, lodZombie: 38, lodSlow: 70 },      // lod*: [m] od tej odległości uproszczony model; lodSlow: dalej animacja ok. 15 razy na sekundę      // maxWolves: ile wrogów (wilki + zombie) naraz
+    config: { interp: 10, follow: 8, extrapolate: 0.3, maxWolves: 60, hurtFlash: 0.35, barSeconds: 6, zombieBarY: 2.2, lodWolf: 28, lodZombie: 38, lodSlow: 70 },      // lod*: [m] od tej odległości uproszczony model; lodSlow: dalej animacja ok. 15 razy na sekundę      // maxWolves: ile wrogów (wilki + zombie) naraz
 
     _scene: null, _player: null, _wolves: new Map(), _arrows: [],
     hp: 100, maxHp: 100, _hurtT: -99, _t: 0, _shown: false,
@@ -158,6 +158,7 @@ const Enemies = {
     setHp(h) {
         if (!h || !Number.isFinite(h.hp)) return;
         if (h.hurt || h.hp < this.hp) { this._hurtT = this._t; this._flash(); }
+        if (Number.isFinite(h.mx)) this.maxHp = h.mx;
         this.hp = h.hp; this._drawHud();
     },
     onDeath() {

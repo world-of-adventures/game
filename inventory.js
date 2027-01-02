@@ -142,6 +142,41 @@ const Inventory = {
             weapon: { slot: 'handR', damage: 8, ranged: 15 },
             icon: '<svg viewBox="0 0 40 40"><path d="M12 5 C30 10 30 30 12 35" stroke="#3b2814" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M12 5 C30 10 30 30 12 35" stroke="#9a6a3a" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M12 5 L12 35" stroke="#e8e0cc" stroke-width="1.2"/><rect x="22" y="17" width="5" height="6" rx="1" fill="#6b5b4a"/></svg>',
             held() { return Inventory._heldTool('bow'); }
+        },
+        sword: {
+            name: 'Prosty miecz',
+            desc: 'Prosty żelazny miecz. Szybki i poręczny (obrażenia 9, zasięg 2,6 m). Trzymany w prawej ręce. Rozwija umiejętność "Walka mieczem".',
+            slots: ['handR'],
+            stack: 1,
+            weapon: { slot: 'handR', damage: 9, reach: 2.6 },
+            icon: '<svg viewBox="0 0 40 40"><path d="M8 32 L28 8" stroke="#3a3f45" stroke-width="7" stroke-linecap="round"/><path d="M8 32 L28 8" stroke="#c9d1d8" stroke-width="4" stroke-linecap="round"/><path d="M10 24 L18 31" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/><path d="M10 24 L18 31" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M5 36 L10 31" stroke="#3b2814" stroke-width="5" stroke-linecap="round"/></svg>',
+            held() { return Inventory._heldTool('sword'); }
+        },
+        shield: {
+            name: 'Drewniana tarcza',
+            desc: 'Okrągła tarcza z desek, obita żelazem. Trzymana w lewej ręce. (Na razie bez wpływu na walkę.)',
+            slots: ['handL'],
+            stack: 1,
+            icon: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="#9a6a3a" stroke="#3b2814" stroke-width="2.5"/><path d="M13 8 L13 32 M20 6 L20 34 M27 8 L27 32" stroke="#6b4522" stroke-width="2"/><circle cx="20" cy="20" r="4.5" fill="#9b978d" stroke="#3a3f45" stroke-width="2"/></svg>',
+            held() { return Inventory._heldTool('shield'); }
+        },
+        potion_hp: {
+            name: 'Mikstura zdrowia',
+            desc: 'Czerwony płyn w szklanej butelce. Po użyciu przywraca 40 punktów zdrowia.',
+            slots: [], stack: 10, use: true,
+            icon: '<svg viewBox="0 0 40 40"><path d="M16 6 H24 V14 C31 18 33 25 30 31 C28 35 12 35 10 31 C7 25 9 18 16 14 Z" fill="#d64045" stroke="#3a1215" stroke-width="2.2" stroke-linejoin="round"/><rect x="15" y="4" width="10" height="5" rx="1.5" fill="#b07c4f" stroke="#3b2814" stroke-width="1.8"/><path d="M14 24 C17 27 23 27 26 24" stroke="#ffb3b6" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
+        },
+        potion_mp: {
+            name: 'Mikstura many',
+            desc: 'Niebieski płyn w szklanej butelce. Po użyciu przywraca 50 many (mana na razie nie jest jeszcze zużywana, więc nie da się jej użyć, gdy jest pełna).',
+            slots: [], stack: 10, use: true,
+            icon: '<svg viewBox="0 0 40 40"><path d="M16 6 H24 V14 C31 18 33 25 30 31 C28 35 12 35 10 31 C7 25 9 18 16 14 Z" fill="#3a86ff" stroke="#10224a" stroke-width="2.2" stroke-linejoin="round"/><rect x="15" y="4" width="10" height="5" rx="1.5" fill="#b07c4f" stroke="#3b2814" stroke-width="1.8"/><path d="M14 24 C17 27 23 27 26 24" stroke="#b5d2ff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
+        },
+        hotdog: {
+            name: 'Bułka z parówką',
+            desc: 'Ciepła bułka z parówką. Po zjedzeniu zwiększa maksymalne życie o 5% i przyspiesza regenerację zdrowia na pół godziny.',
+            slots: [], stack: 10, use: true,
+            icon: '<svg viewBox="0 0 40 40"><path d="M5 22 C5 13 35 13 35 22 C35 30 5 30 5 22 Z" fill="#e0b060" stroke="#6b4522" stroke-width="2.2"/><rect x="7" y="16" width="26" height="8" rx="4" fill="#c4543c" stroke="#5a1f14" stroke-width="2"/><path d="M9 20 C14 17 18 23 23 19 C27 16 30 21 32 19" stroke="#f3d24a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
         }
     },
 
@@ -157,6 +192,19 @@ const Inventory = {
             part(box, fur, 0.045, 0.12, 0.045, 0, 0, 0);                     // skórzany uchwyt
             part(box, stoneM || wood, 0.006, 0.8, 0.006, 0, 0, -0.17);       // cięciwa
             g.position.set(0, -0.1, 0.1);
+            return g;
+        }
+        if (kind === 'shield') {
+            const disc = this._discGeo || (this._discGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.03, 12));
+            const d = part(disc, wood, 1, 1, 1, 0, -0.08, 0.1); d.rotation.x = Math.PI / 2;
+            const boss = part(disc, stoneM || wood, 0.3, 1.6, 0.3, 0, -0.08, 0.12); boss.rotation.x = Math.PI / 2;
+            return g;
+        }
+        if (kind === 'sword') {
+            part(box, stoneM || wood, 0.03, 0.62, 0.012, 0, 0.62, 0);      // ostrze
+            part(box, wood, 0.22, 0.03, 0.04, 0, 0.3, 0);                  // jelec
+            part(box, wood, 0.035, 0.2, 0.035, 0, 0.18, 0);                // rękojeść
+            g.rotation.x = Math.PI / 2 - 0.6; g.position.set(0, -0.12, 0.05);
             return g;
         }
         part(box, wood, 0.03, 0.9, 0.03, 0, 0.25, 0);                                        // trzonek
@@ -466,6 +514,7 @@ const Inventory = {
         if (s.type === 'slot') { this._unequip(s.slot, -1); this.sel = null; }
         else {
             const cell = this.grid[s.i];
+            if (cell && this.items[cell.id].use) { this._useItem(s.i); return; }
             if (cell) {
                 const it = this.items[cell.id];
                 const free = it.slots.find(sl => !this.equip[sl]);
@@ -474,6 +523,17 @@ const Inventory = {
             this.sel = null;
         }
         this._render();
+    },
+
+    // Użycie mikstury / bułki: decyduje serwer (odsyła nowy stan plecaka i życie)
+    _useItem(idx) {
+        if (typeof Multiplayer === 'undefined' || !Multiplayer.useItem) { this.toast('Użycie wymaga połączenia z serwerem'); return; }
+        const id = this.grid[idx] && this.grid[idx].id;
+        Multiplayer.useItem(idx).then((r) => {
+            if (!r) { this.toast('Brak odpowiedzi serwera'); return; }
+            if (r.ok) this.toast(id === 'hotdog' ? 'Bułka: +5% życia i szybsza regeneracja na 30 min' : 'Wypito miksturę');
+            else this.toast(r.what === 'mana' ? 'Mana jest pełna' : r.reason === 'full' ? 'Życie jest pełne' : 'Nie można użyć');
+        });
     },
 
     _changed() {
@@ -821,8 +881,8 @@ const Inventory = {
             info.innerHTML = '<div class="d">Stuknij przedmiot, a potem pole siatki lub okienko ekwipunku, żeby go przenieść. Czerwone X to kosz: usuwa przedmiot po potwierdzeniu.</div>';
         } else {
             const it = this.items[selId];
-            const label = sel.type === 'slot' ? 'Zdejmij' : 'Załóż';
-            const canAct = sel.type === 'slot' || it.slots.length > 0;
+            const label = sel.type === 'slot' ? 'Zdejmij' : it.use ? 'Użyj' : 'Załóż';
+            const canAct = sel.type === 'slot' || it.slots.length > 0 || !!it.use;
             info.innerHTML = '<b>' + it.name + '</b><div class="d">' + it.desc + '</div>' +
                 (canAct ? '<button type="button">' + label + '</button>' : '');
             const b = info.querySelector('button');

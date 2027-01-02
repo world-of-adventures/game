@@ -129,7 +129,7 @@ function teardownWorld() {
     if (worker) { worker.onmessage = null; worker.terminate(); worker = null; }
     tiles.clear(); overview.clear();
     lastBiome = null; biomePending = false;
-    MapWin.reset(); Places.reset(); NoticeBoard.reset(scene); if (typeof SafeZone !== 'undefined') SafeZone.reset(scene);
+    MapWin.reset(); Places.reset(); NoticeBoard.reset(scene); if (typeof Merchant !== 'undefined') Merchant.reset(scene); if (typeof SafeZone !== 'undefined') SafeZone.reset(scene);
     if (typeof Plants !== 'undefined' && Plants.remoteDead) Plants.remoteDead.clear();
     if (typeof Stones !== 'undefined') Stones.clearRemote();
     if (typeof Buildings !== 'undefined') Buildings._in = null;
@@ -424,6 +424,7 @@ function initGame() {
     cameraController = new OrbitCameraController(camera, playerGroup.position, renderer.domElement, getTerrainHeight);
     playerController = new PlayerController(playerGroup, cameraController, renderer.domElement);
     Mount.init(avatar, playerGroup, playerController, cameraController);   // wierzchowiec: przycisk, siodło, jazda (mount.js)
+    Merchant.bindTap(renderer.domElement, camera, playerGroup);
     NoticeBoard.bindTap(renderer.domElement, camera, playerGroup);           // stuknięcie w tablicę ogłoszeń otwiera zadania (board.js, quests.js)
     if (spawn.info && spawn.info.face) facePlayer(spawn.info.face);       // po szybkiej podróży (przez przeładowanie): postać patrzy na cmentarz, kamera za jej plecami
 
@@ -619,6 +620,7 @@ function animate() {
         chunkTimer += delta;
         if (chunkTimer > 0.25) { chunkTimer = 0; updateChunks(); }
         NoticeBoard.update(delta, scene, chunkReadyAt, getTerrainHeight, playerGroup, cameraController);
+        Merchant.update(delta, scene, getTerrainHeight, playerGroup);
         if (typeof SafeZone !== 'undefined') SafeZone.update(delta, scene, getTerrainHeight, playerGroup);
 
         const t = clock.elapsedTime * MENU_CAM.speed;
@@ -642,8 +644,10 @@ function animate() {
     Plants.resolveCollision(playerGroup.position, Mount.active ? 0.8 : null);   // pnie drzew i krzaki są twarde (wierzchowiec jest szerszy)
     Graveyard.resolveCollision(playerGroup.position, Mount.active ? 0.9 : null);                  // nagrobki, pnie i ogrodzenie cmentarza
     Buildings.resolveCollision(playerGroup.position, Mount.active ? 0.9 : null, !Mount.active);   // ściany budynków też (gracz może wejść drzwiami)
-    NoticeBoard.collide(playerGroup.position, Mount.active ? 0.9 : null);                       // tablica ogłoszeń jest twarda
+    NoticeBoard.collide(playerGroup.position, Mount.active ? 0.9 : null);
+    Merchant.collide(playerGroup.position, Mount.active ? 0.9 : null);                       // tablica ogłoszeń jest twarda
     NoticeBoard.update(delta, scene, chunkReadyAt, getTerrainHeight, playerGroup, cameraController);
+    Merchant.update(delta, scene, getTerrainHeight, playerGroup);
     if (typeof SafeZone !== 'undefined') SafeZone.update(delta, scene, getTerrainHeight, playerGroup);
     if (TravelScreen.active && !Menu.isOpen) {       // po szybkiej podróży: ekran znika, gdy okolica postaci jest już załadowana
         const p = playerGroup.position;

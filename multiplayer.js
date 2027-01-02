@@ -301,6 +301,18 @@ const Multiplayer = {
         });
     },
 
+    // Kupiec i użycie przedmiotów: obie operacje rozstrzyga serwer (odpowiedź { ok, reason, ... } albo null)
+    _ask(ev, payload) {
+        return new Promise((resolve) => {
+            if (!this._socket || !this.connected || !this.playing) return resolve(null);
+            const timer = setTimeout(() => resolve(null), 5000);
+            this._socket.emit(ev, payload, (r) => { clearTimeout(timer); resolve(r || null); });
+        });
+    },
+    shopList() { return this._ask('shop', { op: 'list' }); },
+    shopBuy(id, n) { return this._ask('shop', { op: 'buy', id, n: n || 1 }); },
+    useItem(i) { return this._ask('use_item', { i }); },
+
     sendAttack() { if (this._socket && this.connected) this._socket.emit('attack'); },
 
     disconnect() {
