@@ -175,6 +175,14 @@ const Inventory = {
 
     // Ikony wspólne dla przycisków (plecak / młotek), używane też przez crafting.js
     ICON_BAG: '<svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 7 C12 3.5 20 3.5 20 7"/><path d="M8 11 C8 8 24 8 24 11 L25 26 C25 28 23 29 21 29 L11 29 C9 29 7 28 7 26 Z" fill="rgba(255,255,255,.18)"/><path d="M11 19 L21 19 L21 25 L11 25 Z"/><path d="M16 19 L16 22"/></svg>',
+    // Złoto (liczy serwer): liczba i ikonka monet pomiędzy postacią a plecakiem
+    gold: 0,
+    ICON_GOLD: '<svg viewBox="0 0 32 32" width="26" height="26"><ellipse cx="12" cy="23" rx="9" ry="4" fill="#b8860b"/><rect x="3" y="17" width="18" height="6" fill="#d9a520"/><ellipse cx="12" cy="17" rx="9" ry="4" fill="#ffd54a" stroke="#a67c00" stroke-width="1"/><ellipse cx="21" cy="12" rx="8" ry="3.6" fill="#b8860b"/><rect x="13" y="6" width="16" height="6" fill="#d9a520"/><ellipse cx="21" cy="6" rx="8" ry="3.6" fill="#ffe27a" stroke="#a67c00" stroke-width="1"/><ellipse cx="21" cy="6" rx="4.5" ry="1.8" fill="none" stroke="#a67c00" stroke-width=".8"/></svg>',
+    setGold(n) {
+        this.gold = Math.max(0, Math.floor(+n || 0));
+        const el = this._dom && this._dom.panel.querySelector('.inv-gold .gn');
+        if (el) el.textContent = String(this.gold).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    },
     ICON_HAMMER: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 L12 12"/><path d="M13 4 L20 11 L16 15 L9 8 Z" fill="rgba(255,255,255,.25)"/></svg>',
 
     init() {
@@ -658,6 +666,7 @@ const Inventory = {
             .inv-confirm .d { margin: 8px 0 14px; color: #b8c6d2; font-size: 13px; }
             .inv-confirm button { margin: 0 6px; padding: 10px 18px; font-size: 15px; border-radius: 8px; border: 2px solid #6d7b88; background: rgba(255,255,255,.08); color: #fff; cursor: pointer; touch-action: manipulation; }
             .inv-confirm button.del { border-color: #e24b4b; background: rgba(226,75,75,.25); }
+            .inv-gold { display: flex; align-items: center; gap: 6px; flex: none; font-size: 18px; font-weight: bold; color: #ffd54a; }
             .inv-side { width: min(100%, ${cfg.columns * 52 + 4}px); flex: none; }
             .inv-grid { display: grid; grid-template-columns: repeat(${cfg.columns}, 1fr); border: 2px solid #6d7b88; border-radius: 6px; overflow: hidden; }
             .inv-cell { position: relative; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
@@ -719,7 +728,7 @@ const Inventory = {
         const panel = document.createElement('div');
         panel.id = 'inv-panel';
         panel.innerHTML = '<div class="inv-box"><div class="inv-head"><h2>Ekwipunek</h2><div class="inv-hbtns"><button class="inv-close inv-switch" aria-label="Crafting"></button><button class="inv-close inv-x" aria-label="Zamknij">×</button></div></div>' +
-            '<div class="inv-body"><div class="inv-figure"><div class="inv-view"></div><div class="inv-cross"></div></div><div class="inv-side"><div class="inv-grid"></div><div class="inv-info"></div></div></div></div>';
+            '<div class="inv-body"><div class="inv-figure"><div class="inv-view"></div><div class="inv-cross"></div></div><div class="inv-gold"><span class="gn">0</span>'+this.ICON_GOLD+'</div><div class="inv-side"><div class="inv-grid"></div><div class="inv-info"></div></div></div></div>';
         document.body.appendChild(panel);
         panel.querySelector('.inv-switch').innerHTML = this.ICON_HAMMER;
         panel.querySelector('.inv-switch').addEventListener('click', () => { if (typeof Crafting !== 'undefined') Crafting.open(); });
@@ -761,6 +770,7 @@ const Inventory = {
             this._cellEls.push(el);
         }
         this._dom = { panel, view, toast, pick, info: panel.querySelector('.inv-info') };
+        this.setGold(this.gold);
     },
 
     // Obracanie postaci w podglądzie: przeciągnięcie w bok (palec lub mysz). Pionowe przesunięcie zostaje

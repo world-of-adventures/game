@@ -138,6 +138,7 @@ const Multiplayer = {
             sock.on('hp', (h) => { if (typeof Enemies !== 'undefined') Enemies.setHp(h); });
             sock.on('respawn', (c) => { this._onCorrect(c); if (typeof Enemies !== 'undefined') Enemies.onDeath(); });
             sock.on('skills', (m) => { if (typeof Sheet !== 'undefined') Sheet.onSkills(m); });
+            sock.on('pquests', (m) => { if (typeof Quests !== 'undefined') Quests.onProg(m); });
             sock.on('loot', (l) => { if (typeof Enemies !== 'undefined') Enemies.onLoot(l); });
         }).catch(() => { this._connecting = false; this._setHud('Brak połączenia z serwerem'); this._settleConn('offline'); });
     },
@@ -288,6 +289,15 @@ const Multiplayer = {
             if (!this._socket || !this.connected || !this.playing) return resolve(null);
             const timer = setTimeout(() => resolve(null), 5000);
             this._socket.emit('hub', { lat, lon, kind }, (r) => { clearTimeout(timer); resolve(r || null); });
+        });
+    },
+
+    // Zadanie osobiste: op 'accept' | 'claim'; zwraca { ok, reason, gold, exp } albo null (brak odpowiedzi)
+    pquest(op, id) {
+        return new Promise((resolve) => {
+            if (!this._socket || !this.connected || !this.playing) return resolve(null);
+            const timer = setTimeout(() => resolve(null), 5000);
+            this._socket.emit('pquest', { op, id }, (r) => { clearTimeout(timer); resolve(r || null); });
         });
     },
 

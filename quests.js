@@ -90,7 +90,40 @@ const Quests = {
     _fmtKm(m) { return m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',') + ' km'; },
     _mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
 
-    _personalList() { return []; },
+    // Stan zadań osobistych i złota z serwera: { gold, q: { id: { name, goal, exp, gold, on, n } } }
+    onProg(m) {
+        if (!m) return;
+        this._prog = m;
+        if (typeof Inventory !== 'undefined' && Inventory.setGold) Inventory.setGold(m.gold);
+        this._markPersonal();
+        if (this.isOpen) this._render();
+    },
+    _markPersonal() { /* miejsce na wykrzyknik nad zadaniem osobistym (później) */ },
+    _personalList() {
+        const P = this._prog, out = [];
+        if (!P || !P.q) return out;
+        const descr = { wolves: 'Wilków w okolicy jest za dużo. Zabij 10 wilków poza strefą bezpieczną.' };
+        for (const id of Object.keys(P.q)) {
+            const d = P.q[id], done = d.on && d.n >= d.goal;
+            const box = this._mk('div', 'qw-q');
+            box.appendChild(this._mk('h3', '', d.name));
+            box.appendChild(this._mk('p', '', descr[id] || ''));
+            if (d.on) box.appendChild(this._mk('p', 'qw-prog', 'Postęp: ' + d.n + ' / ' + d.goal));
+            box.appendChild(this._mk('p', 'qw-dim', 'Nagroda: ' + d.exp + ' exp i ' + d.gold + ' złota.'));
+            const row = this._mk('div', 'qw-row');
+            const b = this._mk('button', 'qw-btn', done ? 'Odbierz nagrodę' : d.on ? 'W trakcie…' : 'Przyjmij zadanie');
+            if (d.on && !done) b.disabled = true;
+            b.addEventListener('click', async () => {
+                b.disabled = true;
+                const r = typeof Multiplayer !== 'undefined' ? await Multiplayer.pquest(done ? 'claim' : 'accept', id) : null;
+                if (!r || !r.ok) { if (typeof Inventory !== 'undefined') Inventory.toast(r ? 'Nie udało się (' + r.reason + ')' : 'Brak odpowiedzi serwera'); this._render(); return; }
+                if (done && typeof Inventory !== 'undefined') Inventory.toast('Nagroda: ' + r.exp + ' exp i ' + r.gold + ' złota');
+            });
+            row.appendChild(b); box.appendChild(row);
+            out.push(box);
+        }
+        return out;
+    },
     _publicList() {
         const Q = this._quest; if (!Q) return [];
         const left = Math.max(0, Q.exp - Date.now()), mins = Math.ceil(left / 60000);
@@ -117,7 +150,7 @@ const Quests = {
         for (const b of this._el.querySelectorAll('.qw-tab')) b.classList.toggle('on', b.dataset.t === this._tab);
         this._body.textContent = '';
         const list = this._tab === 'personal' ? this._personalList() : this._publicList();
-        if (!list.length) this._body.appendChild(this._mk('div', 'qw-empty', this._tab === 'personal' ? 'Brak zadań osobistych. Wkrótce.' : 'Brak ogłoszeń. Zajrzyj tu później.'));
+        if (!list.length) this._body.appendChild(this._mk('div', 'qw-empty', this._tab === 'personal' ? 'Brak zadań osobistych (wczytują się po wejściu do gry).' : 'Brak ogłoszeń. Zajrzyj tu później.'));
         for (const x of list) this._body.appendChild(x);
     },
 
